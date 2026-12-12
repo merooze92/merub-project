@@ -1,0 +1,143 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lifesync/models/life_sync_models.dart';
+import 'package:lifesync/services/auth_service.dart';
+import 'package:lifesync/services/data_store.dart';
+import 'package:lifesync/state/app_controller.dart';
+
+class _MemoryDataStore implements DataStore {
+  AppSnapshot snapshot = const AppSnapshot();
+
+  @override
+  Future<AppSnapshot> load() async => snapshot;
+
+  @override
+  Future<void> save(AppSnapshot value) async {
+    snapshot = value;
+  }
+}
+
+const _testUser = LifeSyncAuthUser(
+  id: 'test-user',
+  email: 'test@example.com',
+  displayName: 'Test User',
+);
+
+Future<AppController> _authenticatedController(DataStore store) async {
+  final controller = await AppController.load(store);
+  controller.setAuthenticatedUser(_testUser);
+  return controller;
+}
+
+void main() {
+  group('AppController', () {
+    test('serializes concurrent writes and restores saved tasks', () async {
+      final store = _MemoryDataStore();
+      final controller = await _authenticatedController(store);
+      final firstTask = LifeTask(
+        id: 'first',
+        title: 'First task',
+        dueAt: DateTime(2026, 12, 1),
+      );
+      final secondTask = LifeTask(
+        id: 'second',
+        title: 'Second task',
+        dueAt: DateTime(2026, 12, 2),
+      );
+
+      await Future.wait([
+        controller.addTask(firstTask),
+        controller.addTask(secondTask),
+      ]);
+
+      expect(
+          controller.tasks.map((task) => task.id).toSet(), {'first', 'second'});
+      final restored = await AppController.load(store);
+      restored.setAuthenticatedUser(_testUser);
+      expect(restored.tasks, hasLength(2));
+      expect(
+        restored.tasks.map((task) => task.title).toSet(),
+        {'First task', 'Second task'},
+      );
+    });
+
+    test('deleting clothing removes references from outfits', () async {
+      final store = _MemoryDataStore();
+      final controller = await _authenticatedController(store);
+      await controller.addClothing(
+        const ClothingItem(id: 'shirt', name: 'Shirt', category: 'Tops'),
+      );
+      await controller.addClothing(
+        const ClothingItem(id: 'shoes', name: 'Shoes', category: 'Shoes'),
+      );
+      await controller.addOutfit(
+        const Outfit(
+          id: 'outfit',
+          name: 'Daily',
+          itemIds: ['shirt', 'shoes'],
+        ),
+      );
+
+      await controller.deleteClothing('shirt');
+
+      expect(controller.clothing.map((item) => item.id), ['shoes']);
+      expect(controller.outfits.single.itemIds, ['shoes']);
+      expect(store.snapshot.outfits.single.itemIds, ['shoes']);
+    });
+
+    test('authenticated name takes precedence over local profile', () async {
+      final controller = await _authenticatedController(_MemoryDataStore());
+      await controller.saveProfile(
+        const UserProfile(displayName: 'Local Name'),
+      );
+      expect(controller.userDisplayName, 'Test User');
+
+      controller.setAuthenticatedUser(
+        const LifeSyncAuthUser(
+          id: 'user-id',
+          email: 'user@example.com',
+          displayName: 'Account Name',
+        ),
+      );
+
+      expect(controller.userDisplayName, 'Account Name');
+
+      controller.setAuthenticatedUser(
+        const LifeSyncAuthUser(id: 'user-id', email: 'user@example.com'),
+      );
+      expect(controller.userDisplayName, 'user@example.com');
+
+      controller.setAuthenticatedUser(null);
+      expect(controller.userDisplayName, isNull);
+      expect(controller.profile, isNull);
+    });
+
+    test('guests cannot read or change account data', () async {
+      final task = LifeTask(
+        id: 'private-task',
+        title: 'Private task',
+        dueAt: DateTime(2026, 12, 1),
+      );
+      final store = _MemoryDataStore()
+        ..snapshot = AppSnapshot(
+          tasks: [task],
+          profile: const UserProfile(displayName: 'Private Name'),
+        );
+      final controller = await AppController.load(store);
+
+      expect(controller.tasks, isEmpty);
+      expect(controller.profile, isNull);
+      await expectLater(
+        controller.addTask(task),
+        throwsA(
+          isA<AuthException>().having(
+            (error) => error.code,
+            'code',
+            AuthErrorCode.authenticationRequired,
+          ),
+        ),
+      );
+      controller.setAuthenticatedUser(_testUser);
+      expect(controller.tasks.single.id, 'private-task');
+    });
+  });
+}

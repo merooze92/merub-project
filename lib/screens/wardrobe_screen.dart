@@ -1,417 +1,696 @@
-// ============================================================
-//  SCREEN 3 — WARDROBE MANAGER
-//  Standalone screen: No navigation to other screens.
-//  Clothing catalog + Outfit planner in two tabs.
-// ============================================================
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-// ── Inline Models ──
-class _ClothingItem {
-  String id;
-  String name;
-  String category;
-  String colorName;
-  int colorValue;
-  String season;
-  String notes;
-
-  _ClothingItem({
-    required this.id,
-    required this.name,
-    required this.category,
-    this.colorName = 'Blue',
-    this.colorValue = 0xFF1976D2,
-    this.season = 'All Season',
-    this.notes = '',
-  });
-}
-
-class _Outfit {
-  String id;
-  String name;
-  String occasion;
-  List<String> itemIds;
-  DateTime? plannedDate;
-  String notes;
-
-  _Outfit({
-    required this.id,
-    required this.name,
-    this.occasion = 'Daily Use',
-    this.itemIds = const [],
-    this.plannedDate,
-    this.notes = '',
-  });
-}
+import '../models/life_sync_models.dart';
+import '../state/app_controller.dart';
+import '../widgets/auth_required_prompt.dart';
+import '../widgets/dispose_text_controllers.dart';
 
 class WardrobeScreen extends StatefulWidget {
-  const WardrobeScreen({super.key});
+  const WardrobeScreen({
+    required this.controller,
+    required this.authAccess,
+    super.key,
+  });
+
+  final AppController controller;
+  final AuthRequiredPrompt authAccess;
 
   @override
   State<WardrobeScreen> createState() => _WardrobeScreenState();
 }
 
-class _WardrobeScreenState extends State<WardrobeScreen> with SingleTickerProviderStateMixin {
+class _WardrobeScreenState extends State<WardrobeScreen>
+    with SingleTickerProviderStateMixin {
   static const Color primaryGreen = Color(0xFF1B4332);
-  static const Color lightGreen = Color(0xFF52B788);
   static const Color warmGold = Color(0xFFB5832E);
   static const Color softGreenBg = Color(0xFFE8F5E9);
   static const Color softGoldBg = Color(0xFFFFF9E6);
 
-  late TabController _tabController;
+  static const _categories = [
+    'Tops',
+    'Bottoms',
+    'Outerwear',
+    'Shoes',
+    'Traditional',
+    'Accessories',
+  ];
+  static const _categoryFilters = ['All', ..._categories];
+  static const _seasons = ['All Season', 'Summer', 'Winter', 'Spring/Autumn'];
+  static const _occasions = [
+    'Daily Use',
+    'University',
+    'Work',
+    'Formal',
+    'Events',
+    'Sports',
+  ];
+  static const _colorPresets = <(String, int)>[
+    ('Emerald', 0xFF1B4332),
+    ('Navy Blue', 0xFF1976D2),
+    ('Black', 0xFF212121),
+    ('Charcoal', 0xFF455A64),
+    ('White', 0xFFECEFF1),
+    ('Beige', 0xFFD7CCC8),
+    ('Maroon', 0xFF880E4F),
+    ('Olive', 0xFF558B2F),
+    ('Gold', 0xFFB5832E),
+  ];
+
+  late final TabController _tabController;
   String _selectedCategory = 'All';
-
-  final List<String> _catFilters = ['All', 'Tops', 'Bottoms', 'Outerwear', 'Shoes', 'Traditional', 'Accessories'];
-  final List<String> _categories = ['Tops', 'Bottoms', 'Outerwear', 'Shoes', 'Traditional', 'Accessories'];
-  final List<String> _seasons = ['All Season', 'Summer', 'Winter', 'Spring/Autumn'];
-  final List<String> _occasions = ['Daily Use', 'University', 'Work', 'Formal', 'Events', 'Sports'];
-
-  final List<Map<String, dynamic>> _colorPresets = [
-    {'name': 'Emerald', 'color': 0xFF1B4332},
-    {'name': 'Navy Blue', 'color': 0xFF1976D2},
-    {'name': 'Black', 'color': 0xFF212121},
-    {'name': 'Charcoal', 'color': 0xFF455A64},
-    {'name': 'White', 'color': 0xFFECEFF1},
-    {'name': 'Beige', 'color': 0xFFD7CCC8},
-    {'name': 'Maroon', 'color': 0xFF880E4F},
-    {'name': 'Olive', 'color': 0xFF558B2F},
-    {'name': 'Gold', 'color': 0xFFB5832E},
-  ];
-
-  // ── Sample Data ──
-  final List<_ClothingItem> _clothes = [
-    _ClothingItem(id: 'c1', name: 'Emerald Green Blazer', category: 'Outerwear', colorName: 'Emerald', colorValue: 0xFF1B4332, season: 'All Season', notes: 'Great for formal meetings.'),
-    _ClothingItem(id: 'c2', name: 'Crisp White Oxford Shirt', category: 'Tops', colorName: 'White', colorValue: 0xFFECEFF1, season: 'All Season', notes: 'Classic staple.'),
-    _ClothingItem(id: 'c3', name: 'Charcoal Tailored Trousers', category: 'Bottoms', colorName: 'Charcoal', colorValue: 0xFF455A64, season: 'All Season', notes: 'Comfortable stretch fabric.'),
-    _ClothingItem(id: 'c4', name: 'Classic Black Loafers', category: 'Shoes', colorName: 'Black', colorValue: 0xFF212121, season: 'All Season', notes: 'Formal leather shoes.'),
-    _ClothingItem(id: 'c5', name: 'Cozy Sage Knit Sweater', category: 'Tops', colorName: 'Olive', colorValue: 0xFF558B2F, season: 'Winter', notes: 'Comfortable for chilly mornings.'),
-    _ClothingItem(id: 'c6', name: 'Classic Denim Jeans', category: 'Bottoms', colorName: 'Navy Blue', colorValue: 0xFF1976D2, season: 'All Season', notes: 'Casual daily wear.'),
-    _ClothingItem(id: 'c7', name: 'Minimalist White Sneakers', category: 'Shoes', colorName: 'White', colorValue: 0xFFECEFF1, season: 'Summer', notes: 'Breathable and lightweight.'),
-  ];
-
-  final List<_Outfit> _outfits = [
-    _Outfit(id: 'o1', name: 'Presentation & Formal Day', occasion: 'University', itemIds: ['c1', 'c2', 'c3', 'c4'], plannedDate: DateTime.now(), notes: 'Clean professional look.'),
-    _Outfit(id: 'o2', name: 'Relaxed Daily Casual', occasion: 'Daily Use', itemIds: ['c5', 'c6', 'c7'], plannedDate: DateTime.now().add(const Duration(days: 1)), notes: 'Comfortable everyday combo.'),
-  ];
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _tabController.addListener(() => setState(() {}));
+    _tabController = TabController(length: 2, vsync: this)
+      ..addListener(_handleTabChange);
+  }
+
+  void _handleTabChange() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _tabController
+      ..removeListener(_handleTabChange)
+      ..dispose();
     super.dispose();
   }
 
-  List<_ClothingItem> _itemsForOutfit(_Outfit o) => _clothes.where((c) => o.itemIds.contains(c.id)).toList();
+  Future<void> _showClothingDialog({ClothingItem? existing}) async {
+    final canEdit = await widget.authAccess.requireAuthentication(
+      context,
+      feature: existing == null ? 'add clothing' : 'edit clothing',
+    );
+    if (!mounted || !canEdit) return;
 
-  // ── Add Clothing Dialog ──
-  void _showAddClothingDialog({_ClothingItem? existing}) {
-    final isEdit = existing != null;
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
-    String selCat = existing?.category ?? 'Tops';
-    String selSeason = existing?.season ?? 'All Season';
-    int selColorVal = existing?.colorValue ?? _colorPresets.first['color'] as int;
-    String selColorName = existing?.colorName ?? _colorPresets.first['name'] as String;
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(text: existing?.name ?? '');
+    final notesController = TextEditingController(text: existing?.notes ?? '');
+    var category = existing?.category ?? _categories.first;
+    var season = existing?.season ?? _seasons.first;
+    var selectedColorName = existing?.colorName ?? _colorPresets.first.$1;
+    var selectedColorValue = existing?.colorValue ?? _colorPresets.first.$2;
+    var saving = false;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(isEdit ? 'Edit Clothing' : 'Add Clothing Item', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: primaryGreen)),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-                  ]),
-                  const SizedBox(height: 12),
-                  TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item Name *', hintText: 'e.g. Navy Casual Blazer', prefixIcon: Icon(Icons.checkroom))),
-                  const SizedBox(height: 16),
-                  const Text('Category', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 6, runSpacing: 6, children: _categories.map((c) {
-                    final sel = selCat == c;
-                    return ChoiceChip(label: Text(c), selected: sel, selectedColor: primaryGreen.withValues(alpha: 0.15), labelStyle: TextStyle(color: sel ? primaryGreen : Colors.black87, fontWeight: sel ? FontWeight.bold : FontWeight.normal, fontSize: 12), onSelected: (v) { if (v) setD(() => selCat = c); });
-                  }).toList()),
-                  const SizedBox(height: 16),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('Color Palette', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    Text(selColorName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: warmGold)),
-                  ]),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 44,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _colorPresets.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) {
-                        final item = _colorPresets[i];
-                        final cv = item['color'] as int;
-                        final isSel = selColorVal == cv;
-                        return GestureDetector(
-                          onTap: () => setD(() { selColorVal = cv; selColorName = item['name'] as String; }),
-                          child: Container(
-                            width: 40, height: 40,
-                            decoration: BoxDecoration(
-                              color: Color(cv), shape: BoxShape.circle,
-                              border: Border.all(color: isSel ? warmGold : Colors.grey.shade300, width: isSel ? 3 : 1),
-                              boxShadow: isSel ? [BoxShadow(color: Color(cv).withValues(alpha: 0.4), blurRadius: 8, offset: const Offset(0, 2))] : null,
-                            ),
-                            child: isSel ? Icon(Icons.check, size: 20, color: Color(cv).computeLuminance() > 0.5 ? Colors.black : Colors.white) : null,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Season', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 6, children: _seasons.map((s) {
-                    final sel = selSeason == s;
-                    return ChoiceChip(label: Text(s), selected: sel, selectedColor: lightGreen.withValues(alpha: 0.2), onSelected: (v) { if (v) setD(() => selSeason = s); });
-                  }).toList()),
-                  const SizedBox(height: 12),
-                  TextField(controller: notesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Notes (optional)', prefixIcon: Icon(Icons.style))),
-                  const SizedBox(height: 22),
-                  SizedBox(
-                    width: double.infinity, height: 48,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: primaryGreen, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      onPressed: () {
-                        if (nameCtrl.text.trim().isEmpty) return;
-                        setState(() {
-                          if (isEdit) {
-                            existing.name = nameCtrl.text.trim(); existing.category = selCat; existing.colorName = selColorName; existing.colorValue = selColorVal; existing.season = selSeason; existing.notes = notesCtrl.text.trim();
-                          } else {
-                            _clothes.insert(0, _ClothingItem(id: DateTime.now().millisecondsSinceEpoch.toString(), name: nameCtrl.text.trim(), category: selCat, colorName: selColorName, colorValue: selColorVal, season: selSeason, notes: notesCtrl.text.trim()));
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => DisposeTextControllers(
+          controllers: [nameController, notesController],
+          child: AlertDialog(
+            title:
+                Text(existing == null ? 'Add Clothing Item' : 'Edit Clothing'),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFormField(
+                        controller: nameController,
+                        autofocus: true,
+                        maxLength: 80,
+                        decoration: const InputDecoration(
+                          labelText: 'Item name',
+                          prefixIcon: Icon(Icons.checkroom),
+                        ),
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                                ? 'Enter an item name.'
+                                : null,
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        initialValue: category,
+                        decoration:
+                            const InputDecoration(labelText: 'Category'),
+                        items: _categories
+                            .map((value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text(value),
+                                ))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => category = value);
                           }
-                        });
-                        Navigator.pop(ctx);
-                      },
-                      child: Text(isEdit ? 'Save Changes' : 'Add to Wardrobe', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                    ),
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Color',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: _colorPresets.map((preset) {
+                          final isSelected = selectedColorValue == preset.$2;
+                          return Tooltip(
+                            message: preset.$1,
+                            child: InkWell(
+                              onTap: () => setDialogState(() {
+                                selectedColorName = preset.$1;
+                                selectedColorValue = preset.$2;
+                              }),
+                              customBorder: const CircleBorder(),
+                              child: Container(
+                                margin: const EdgeInsets.only(top: 8),
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: Color(preset.$2),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isSelected ? warmGold : Colors.grey,
+                                    width: isSelected ? 3 : 1,
+                                  ),
+                                ),
+                                child: isSelected
+                                    ? Icon(
+                                        Icons.check,
+                                        size: 18,
+                                        color: Color(preset.$2)
+                                                    .computeLuminance() >
+                                                0.5
+                                            ? Colors.black
+                                            : Colors.white,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          selectedColorName,
+                          style: TextStyle(
+                            color: Colors.grey.shade700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: season,
+                        decoration: const InputDecoration(labelText: 'Season'),
+                        items: _seasons
+                            .map((value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text(value),
+                                ))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => season = value);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: notesController,
+                        maxLength: 300,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Notes (optional)',
+                          prefixIcon: Icon(Icons.notes),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        final canSave =
+                            await widget.authAccess.requireAuthentication(
+                          dialogContext,
+                          feature: 'save clothing',
+                        );
+                        if (!dialogContext.mounted || !canSave) return;
+                        setDialogState(() => saving = true);
+                        final item = ClothingItem(
+                          id: existing?.id ?? createLocalId(),
+                          name: nameController.text.trim(),
+                          category: category,
+                          colorName: selectedColorName,
+                          colorValue: selectedColorValue,
+                          season: season,
+                          notes: notesController.text.trim(),
+                        );
+                        try {
+                          if (existing == null) {
+                            await widget.controller.addClothing(item);
+                          } else {
+                            await widget.controller.updateClothing(item);
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                          _showMessage(
+                            existing == null
+                                ? 'Clothing item added.'
+                                : 'Clothing item updated.',
+                          );
+                        } catch (error) {
+                          if (dialogContext.mounted) {
+                            setDialogState(() => saving = false);
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              SnackBar(
+                                content:
+                                    Text('Could not save clothing: $error'),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Saving…' : 'Save item'),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  // ── Create Outfit Dialog ──
-  void _showCreateOutfitDialog({_Outfit? existing}) {
-    final isEdit = existing != null;
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
-    String selOccasion = existing?.occasion ?? 'Daily Use';
-    List<String> selItemIds = existing != null ? List<String>.from(existing.itemIds) : [];
-    DateTime? plannedDate = existing?.plannedDate ?? DateTime.now();
+  Future<void> _showOutfitDialog({Outfit? existing}) async {
+    final canEdit = await widget.authAccess.requireAuthentication(
+      context,
+      feature: existing == null ? 'plan outfits' : 'edit outfits',
+    );
+    if (!mounted || !canEdit) return;
 
-    showDialog(
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(text: existing?.name ?? '');
+    final notesController = TextEditingController(text: existing?.notes ?? '');
+    var occasion = existing?.occasion ?? _occasions.first;
+    var plannedDate = existing?.plannedDate ?? DateTime.now();
+    final selectedIds = <String>{...?existing?.itemIds};
+    var saving = false;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(isEdit ? 'Edit Outfit' : 'Plan New Outfit', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: primaryGreen)),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-                  ]),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const SizedBox(height: 12),
-                        TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Outfit Name *', prefixIcon: Icon(Icons.dry_cleaning))),
-                        const SizedBox(height: 16),
-                        const Text('Occasion', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        const SizedBox(height: 8),
-                        Wrap(spacing: 6, children: _occasions.map((o) {
-                          final sel = selOccasion == o;
-                          return ChoiceChip(label: Text(o), selected: sel, selectedColor: primaryGreen.withValues(alpha: 0.15), labelStyle: TextStyle(color: sel ? primaryGreen : Colors.black87, fontWeight: sel ? FontWeight.bold : FontWeight.normal, fontSize: 12), onSelected: (v) { if (v) setD(() => selOccasion = o); });
-                        }).toList()),
-                        const SizedBox(height: 16),
-                        InkWell(
-                          onTap: () async {
-                            final picked = await showDatePicker(context: ctx, initialDate: plannedDate ?? DateTime.now(), firstDate: DateTime.now().subtract(const Duration(days: 30)), lastDate: DateTime.now().add(const Duration(days: 365)));
-                            if (picked != null) setD(() => plannedDate = picked);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
-                            child: Row(children: [
-                              const Icon(Icons.calendar_month, color: primaryGreen, size: 18),
-                              const SizedBox(width: 10),
-                              Text(plannedDate != null ? DateFormat('EEEE, MMM dd, yyyy').format(plannedDate!) : 'No date', style: TextStyle(color: plannedDate != null ? Colors.black87 : Colors.grey)),
-                            ]),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                          const Text('Select Pieces *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                          Text('${selItemIds.length} selected', style: const TextStyle(fontSize: 12, color: primaryGreen, fontWeight: FontWeight.bold)),
-                        ]),
-                        const SizedBox(height: 8),
-                        ...List.generate(_clothes.length, (i) {
-                          final item = _clothes[i];
-                          final isSel = selItemIds.contains(item.id);
-                          return CheckboxListTile(
-                            dense: true, contentPadding: EdgeInsets.zero, activeColor: primaryGreen,
-                            title: Row(children: [
-                              Container(width: 14, height: 14, decoration: BoxDecoration(color: Color(item.colorValue), shape: BoxShape.circle)),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text(item.name, style: TextStyle(fontWeight: isSel ? FontWeight.w600 : FontWeight.normal))),
-                            ]),
-                            subtitle: Text('${item.category} • ${item.colorName}'),
-                            value: isSel,
-                            onChanged: (v) => setD(() { v == true ? selItemIds.add(item.id) : selItemIds.remove(item.id); }),
-                          );
-                        }),
-                        const SizedBox(height: 12),
-                        TextField(controller: notesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Outfit Notes (optional)', prefixIcon: Icon(Icons.note_alt_outlined))),
-                      ]),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => DisposeTextControllers(
+          controllers: [nameController, notesController],
+          child: AlertDialog(
+            title: Text(existing == null ? 'Plan an Outfit' : 'Edit Outfit'),
+            content: SizedBox(
+              width: 500,
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameController,
+                      autofocus: true,
+                      maxLength: 80,
+                      decoration: const InputDecoration(
+                        labelText: 'Outfit name',
+                        prefixIcon: Icon(Icons.dry_cleaning),
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'Enter an outfit name.'
+                              : null,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity, height: 48,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: primaryGreen, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      onPressed: () {
-                        if (nameCtrl.text.trim().isEmpty || selItemIds.isEmpty) return;
-                        setState(() {
-                          if (isEdit) {
-                            existing.name = nameCtrl.text.trim(); existing.occasion = selOccasion; existing.itemIds = selItemIds; existing.plannedDate = plannedDate; existing.notes = notesCtrl.text.trim();
-                          } else {
-                            _outfits.insert(0, _Outfit(id: DateTime.now().millisecondsSinceEpoch.toString(), name: nameCtrl.text.trim(), occasion: selOccasion, itemIds: List.from(selItemIds), plannedDate: plannedDate, notes: notesCtrl.text.trim()));
-                          }
-                        });
-                        Navigator.pop(ctx);
+                    DropdownButtonFormField<String>(
+                      initialValue: occasion,
+                      decoration: const InputDecoration(labelText: 'Occasion'),
+                      items: _occasions
+                          .map((value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value),
+                              ))
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => occasion = value);
+                        }
                       },
-                      child: Text(isEdit ? 'Save Outfit' : 'Save Outfit Combination', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.calendar_month),
+                        label: Text(
+                            DateFormat('EEE, MMM d, yyyy').format(plannedDate)),
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: dialogContext,
+                            initialDate: plannedDate,
+                            firstDate: DateTime(2000),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 3650)),
+                          );
+                          if (picked != null) {
+                            setDialogState(() {
+                              plannedDate = DateTime(
+                                  picked.year, picked.month, picked.day);
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Select clothing (${selectedIds.length} selected)',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Flexible(
+                      child: widget.controller.clothing.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Text(
+                                'Add clothing items before planning an outfit.',
+                                textAlign: TextAlign.center,
+                              ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: widget.controller.clothing.map((item) {
+                                return CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  value: selectedIds.contains(item.id),
+                                  activeColor: primaryGreen,
+                                  title: Text(item.name),
+                                  subtitle: Text(
+                                      '${item.category} • ${item.colorName}'),
+                                  secondary: CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: Color(item.colorValue),
+                                  ),
+                                  onChanged: (checked) {
+                                    setDialogState(() {
+                                      if (checked == true) {
+                                        selectedIds.add(item.id);
+                                      } else {
+                                        selectedIds.remove(item.id);
+                                      }
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                    ),
+                    TextFormField(
+                      controller: notesController,
+                      maxLength: 300,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Notes (optional)',
+                        prefixIcon: Icon(Icons.notes),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        if (selectedIds.isEmpty) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            const SnackBar(
+                              content:
+                                  Text('Select at least one clothing item.'),
+                            ),
+                          );
+                          return;
+                        }
+                        final canSave =
+                            await widget.authAccess.requireAuthentication(
+                          dialogContext,
+                          feature: 'save outfits',
+                        );
+                        if (!dialogContext.mounted || !canSave) return;
+                        setDialogState(() => saving = true);
+                        final outfit = Outfit(
+                          id: existing?.id ?? createLocalId(),
+                          name: nameController.text.trim(),
+                          occasion: occasion,
+                          itemIds: selectedIds.toList(),
+                          plannedDate: plannedDate,
+                          notes: notesController.text.trim(),
+                        );
+                        try {
+                          if (existing == null) {
+                            await widget.controller.addOutfit(outfit);
+                          } else {
+                            await widget.controller.updateOutfit(outfit);
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                          _showMessage(
+                            existing == null
+                                ? 'Outfit planned.'
+                                : 'Outfit updated.',
+                          );
+                        } catch (error) {
+                          if (dialogContext.mounted) {
+                            setDialogState(() => saving = false);
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              SnackBar(
+                                content: Text('Could not save outfit: $error'),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Saving…' : 'Save outfit'),
+              ),
+            ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _deleteClothing(ClothingItem item) async {
+    final canDelete = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'delete clothing',
+    );
+    if (!mounted || !canDelete) return;
+    final usedByOutfit = widget.controller.outfits
+        .any((outfit) => outfit.itemIds.contains(item.id));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete clothing item?'),
+        content: Text(
+          usedByOutfit
+              ? '“${item.name}” will be removed from your wardrobe and any outfits that use it.'
+              : '“${item.name}” will be removed from your wardrobe.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.controller.deleteClothing(item.id);
+      _showMessage('Clothing item deleted.');
+    } catch (error) {
+      _showMessage('Could not delete clothing item: $error');
+    }
+  }
+
+  Future<void> _deleteOutfit(Outfit outfit) async {
+    final canDelete = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'delete outfits',
+    );
+    if (!mounted || !canDelete) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete outfit?'),
+        content: Text('“${outfit.name}” will be removed.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.controller.deleteOutfit(outfit.id);
+      _showMessage('Outfit deleted.');
+    } catch (error) {
+      _showMessage('Could not delete outfit: $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Wardrobe & Outfits'),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: primaryGreen,
-          labelColor: primaryGreen,
-          unselectedLabelColor: Colors.grey,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-          tabs: [
-            Tab(icon: const Icon(Icons.checkroom), text: 'Clothes (${_clothes.length})'),
-            Tab(icon: const Icon(Icons.dry_cleaning), text: 'Outfits (${_outfits.length})'),
-          ],
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Wardrobe & Outfits'),
+          bottom: TabBar(
+            controller: _tabController,
+            indicatorColor: primaryGreen,
+            labelColor: primaryGreen,
+            unselectedLabelColor: Colors.grey,
+            tabs: [
+              Tab(text: 'Clothes (${widget.controller.clothing.length})'),
+              Tab(text: 'Outfits (${widget.controller.outfits.length})'),
+            ],
+          ),
         ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [_buildClothesTab(), _buildOutfitsTab()],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          if (_tabController.index == 0) _showAddClothingDialog();
-          else _showCreateOutfitDialog();
-        },
-        icon: Icon(_tabController.index == 0 ? Icons.add : Icons.style),
-        label: Text(_tabController.index == 0 ? 'Add Clothing' : 'Plan Outfit'),
+        body: TabBarView(
+          controller: _tabController,
+          children: [_buildClothingTab(), _buildOutfitsTab()],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          heroTag: 'wardrobe-add',
+          onPressed: _tabController.index == 0
+              ? _showClothingDialog
+              : _showOutfitDialog,
+          icon: const Icon(Icons.add),
+          label: Text(
+            _tabController.index == 0 ? 'Add Clothing' : 'Plan Outfit',
+          ),
+        ),
       ),
     );
   }
 
-  // ── Clothes Tab ──
-  Widget _buildClothesTab() {
-    final filtered = _clothes.where((c) => _selectedCategory == 'All' || c.category == _selectedCategory).toList();
+  Widget _buildClothingTab() {
+    final filtered = widget.controller.clothing.where((item) {
+      final matchesCategory =
+          _selectedCategory == 'All' || item.category == _selectedCategory;
+      final query = _searchQuery.trim().toLowerCase();
+      final matchesSearch = query.isEmpty ||
+          item.name.toLowerCase().contains(query) ||
+          item.notes.toLowerCase().contains(query);
+      return matchesCategory && matchesSearch;
+    }).toList();
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Search your wardrobe',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _searchQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      tooltip: 'Clear search',
+                      onPressed: () => setState(() => _searchQuery = ''),
+                    ),
+            ),
+            onChanged: (value) => setState(() => _searchQuery = value),
+          ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(children: _catFilters.map((c) {
-            final sel = _selectedCategory == c;
-            return Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: FilterChip(label: Text(c), selected: sel, selectedColor: primaryGreen.withValues(alpha: 0.15), labelStyle: TextStyle(color: sel ? primaryGreen : Colors.black87, fontWeight: sel ? FontWeight.bold : FontWeight.normal, fontSize: 12), onSelected: (_) => setState(() => _selectedCategory = c)),
-            );
-          }).toList()),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: _categoryFilters.map((category) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: FilterChip(
+                  label: Text(category),
+                  selected: _selectedCategory == category,
+                  selectedColor: primaryGreen.withValues(alpha: 0.15),
+                  onSelected: (_) =>
+                      setState(() => _selectedCategory = category),
+                ),
+              );
+            }).toList(),
+          ),
         ),
         Expanded(
           child: filtered.isEmpty
-              ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.checkroom_outlined, size: 64, color: Colors.grey.shade400), const SizedBox(height: 12), Text('No items in this category', style: TextStyle(fontSize: 15, color: Colors.grey.shade700))]))
-              : GridView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 0.85, crossAxisSpacing: 12, mainAxisSpacing: 12),
-                  itemCount: filtered.length,
-                  itemBuilder: (_, i) {
-                    final item = filtered[i];
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                            Container(
-                              width: 38, height: 38,
-                              decoration: BoxDecoration(color: Color(item.colorValue), shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(item.colorValue).withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 2))]),
-                              child: Icon(Icons.checkroom, size: 20, color: Color(item.colorValue).computeLuminance() > 0.5 ? Colors.black87 : Colors.white),
-                            ),
-                            PopupMenuButton<String>(
-                              padding: EdgeInsets.zero, icon: const Icon(Icons.more_vert, size: 18),
-                              onSelected: (v) {
-                                if (v == 'edit') _showAddClothingDialog(existing: item);
-                                if (v == 'delete') setState(() => _clothes.removeWhere((c) => c.id == item.id));
-                              },
-                              itemBuilder: (_) => [
-                                const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Edit')])),
-                                const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, color: Colors.red, size: 18), SizedBox(width: 8), Text('Delete', style: TextStyle(color: Colors.red))])),
-                              ],
-                            ),
-                          ]),
-                          const Spacer(),
-                          Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          const SizedBox(height: 2),
-                          Text(item.category, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                          const SizedBox(height: 6),
-                          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                            Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: softGreenBg, borderRadius: BorderRadius.circular(6)), child: Text(item.colorName, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: primaryGreen))),
-                            Text(item.season, style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
-                          ]),
-                        ]),
+              ? _emptyState(
+                  icon: Icons.checkroom_outlined,
+                  title: widget.controller.clothing.isEmpty
+                      ? 'Your wardrobe is empty'
+                      : 'No matching clothing',
+                  message: widget.controller.clothing.isEmpty
+                      ? 'Add clothing pieces to start planning outfits.'
+                      : 'Try a different search or category.',
+                  showAddButton: widget.controller.clothing.isEmpty,
+                  onAdd: _showClothingDialog,
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 900
+                        ? 4
+                        : constraints.maxWidth >= 600
+                            ? 3
+                            : 2;
+                    return GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        childAspectRatio: 0.82,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
                       ),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, index) =>
+                          _clothingCard(filtered[index]),
                     );
                   },
                 ),
@@ -420,56 +699,314 @@ class _WardrobeScreenState extends State<WardrobeScreen> with SingleTickerProvid
     );
   }
 
-  // ── Outfits Tab ──
+  Widget _clothingCard(ClothingItem item) {
+    final color = Color(item.colorValue);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.checkroom,
+                    size: 20,
+                    color: color.computeLuminance() > 0.5
+                        ? Colors.black87
+                        : Colors.white,
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Clothing options',
+                  onSelected: (value) {
+                    if (value == 'edit') _showClothingDialog(existing: item);
+                    if (value == 'delete') _deleteClothing(item);
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.edit),
+                        title: Text('Edit'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.delete_outline, color: Colors.red),
+                        title: Text('Delete'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              item.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              item.category,
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                _tag(item.colorName, softGreenBg, primaryGreen),
+                _tag(item.season, Colors.grey.shade100, Colors.black87),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tag(String label, Color background, Color foreground) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: foreground,
+        ),
+      ),
+    );
+  }
+
   Widget _buildOutfitsTab() {
-    if (_outfits.isEmpty) {
-      return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.style_outlined, size: 64, color: Colors.grey.shade400), const SizedBox(height: 12), Text('No outfits created yet', style: TextStyle(fontSize: 16, color: Colors.grey.shade700))]));
+    final outfits = [...widget.controller.outfits]..sort((a, b) {
+        final aDate = a.plannedDate ?? DateTime(9999);
+        final bDate = b.plannedDate ?? DateTime(9999);
+        return aDate.compareTo(bDate);
+      });
+    if (outfits.isEmpty) {
+      return _emptyState(
+        icon: Icons.style_outlined,
+        title: 'No outfits planned',
+        message: widget.controller.clothing.isEmpty
+            ? 'Add clothing items first, then combine them into an outfit.'
+            : 'Create an outfit by choosing pieces from your wardrobe.',
+        showAddButton: widget.controller.clothing.isNotEmpty,
+        onAdd: _showOutfitDialog,
+      );
     }
-    final now = DateTime.now();
     return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      itemCount: _outfits.length,
-      itemBuilder: (_, i) {
-        final o = _outfits[i];
-        final items = _itemsForOutfit(o);
-        final isToday = o.plannedDate != null && o.plannedDate!.year == now.year && o.plannedDate!.month == now.month && o.plannedDate!.day == now.day;
+      itemCount: outfits.length,
+      itemBuilder: (context, index) => _outfitCard(outfits[index]),
+    );
+  }
 
-        return Card(
-          margin: const EdgeInsets.symmetric(vertical: 8),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(o.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: primaryGreen)),
-                  const SizedBox(height: 2),
-                  Row(children: [
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(6)), child: Text(o.occasion, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800))),
-                    if (o.plannedDate != null) ...[const SizedBox(width: 8), Icon(Icons.event, size: 12, color: Colors.grey.shade600), const SizedBox(width: 4), Text(DateFormat('MMM dd').format(o.plannedDate!), style: TextStyle(fontSize: 11, color: Colors.grey.shade600))],
-                  ]),
-                ])),
-                if (isToday) Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: softGoldBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: warmGold.withValues(alpha: 0.5))),
-                  child: const Row(children: [Icon(Icons.star, color: warmGold, size: 14), SizedBox(width: 4), Text('Today', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: warmGold))]),
+  Widget _outfitCard(Outfit outfit) {
+    final items = widget.controller.clothing
+        .where((item) => outfit.itemIds.contains(item.id))
+        .toList();
+    final date = outfit.plannedDate;
+    final now = DateTime.now();
+    final isToday = date != null &&
+        date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    outfit.name,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: primaryGreen,
+                    ),
+                  ),
                 ),
-              ]),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 6, children: items.map((c) => Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(10)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 8, height: 8, decoration: BoxDecoration(color: Color(c.colorValue), shape: BoxShape.circle)), const SizedBox(width: 6), Text('${c.name} (${c.category})', style: const TextStyle(fontSize: 12))]),
-              )).toList()),
-              if (o.notes.isNotEmpty) ...[const SizedBox(height: 8), Text('Notes: ${o.notes}', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.grey.shade600))],
+                if (isToday)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: softGoldBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border:
+                          Border.all(color: warmGold.withValues(alpha: 0.5)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.star, color: warmGold, size: 14),
+                        SizedBox(width: 4),
+                        Text(
+                          'Today',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: warmGold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _tag(outfit.occasion, Colors.grey.shade100, Colors.black87),
+                if (date != null)
+                  Text(
+                    DateFormat('EEE, MMM d, yyyy').format(date),
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (items.isEmpty)
+              const Text('No clothing pieces in this outfit.')
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: items.map((item) {
+                  return Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: Color(item.colorValue),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${item.name} (${item.category})',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            if (outfit.notes.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                TextButton.icon(icon: const Icon(Icons.edit, size: 16), label: const Text('Edit', style: TextStyle(fontSize: 12)), onPressed: () => _showCreateOutfitDialog(existing: o)),
-                TextButton.icon(icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red), label: const Text('Delete', style: TextStyle(fontSize: 12, color: Colors.red)), onPressed: () => setState(() => _outfits.removeWhere((x) => x.id == o.id))),
-              ]),
-            ]),
-          ),
-        );
-      },
+              Text(
+                outfit.notes,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.edit, size: 16),
+                    label: const Text('Edit'),
+                    onPressed: () => _showOutfitDialog(existing: outfit),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.delete_outline,
+                        size: 16, color: Colors.red),
+                    label: const Text('Delete'),
+                    onPressed: () => _deleteOutfit(outfit),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState({
+    required IconData icon,
+    required String title,
+    required String message,
+    required bool showAddButton,
+    required VoidCallback onAdd,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 64, color: Colors.grey.shade400),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+            ),
+            if (showAddButton) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onAdd,
+                icon: const Icon(Icons.add),
+                label: const Text('Get started'),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

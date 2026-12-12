@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lifesync/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets('guests can browse screens and choose whether to authenticate',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const LifeSyncApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Your day at a glance'), findsOneWidget);
+    expect(find.text('Guest'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.checklist_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Tasks & Schedule'), findsOneWidget);
+
+    await tester.tap(find.text('Add Task'));
+    await tester.pumpAndSettle();
+    expect(find.text('Account required'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Sign up'), findsOneWidget);
+    expect(find.text('Keep browsing'), findsOneWidget);
+
+    await tester.tap(find.text('Sign up'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create your account'), findsOneWidget);
+    expect(find.text('Confirm password'), findsOneWidget);
+    await tester.ensureVisible(find.text('Continue browsing as guest'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue browsing as guest'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tasks & Schedule'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.checkroom_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Wardrobe & Outfits'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.account_balance_wallet_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Budget & Expenses'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.search_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Lost & Found').first, findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.person_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile & Account'), findsOneWidget);
+    expect(find.textContaining('browsing as a guest'), findsOneWidget);
+  });
+}

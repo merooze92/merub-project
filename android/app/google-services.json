@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "217315656696",
+    "project_id": "lifesync-bc39f",
+    "storage_bucket": "lifesync-bc39f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:217315656696:android:ff713b55e2c5f85a35cc0d",
+        "android_client_info": {
+          "package_name": "com.merub.lifesync"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAaP8udkiW89eQRFOo2T2BK4QCDtv9xSuY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

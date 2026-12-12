@@ -1,438 +1,552 @@
-// ============================================================
-//  SCREEN 2 — TASK & SCHEDULE MANAGER
-//  Standalone screen: No navigation to other screens.
-//  Full CRUD for tasks with categories, priorities, and dates.
-// ============================================================
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-// ── Inline Task Model ──
-class _Task {
-  String id;
-  String title;
-  String description;
-  DateTime dueDate;
-  String category;
-  String priority;
-  bool isCompleted;
-
-  _Task({
-    required this.id,
-    required this.title,
-    this.description = '',
-    required this.dueDate,
-    this.category = 'General',
-    this.priority = 'Medium',
-    this.isCompleted = false,
-  });
-}
+import '../models/life_sync_models.dart';
+import '../state/app_controller.dart';
+import '../widgets/auth_required_prompt.dart';
+import '../widgets/dispose_text_controllers.dart';
 
 class TaskScreen extends StatefulWidget {
-  const TaskScreen({super.key});
+  const TaskScreen({
+    required this.controller,
+    required this.authAccess,
+    super.key,
+  });
+
+  final AppController controller;
+  final AuthRequiredPrompt authAccess;
 
   @override
   State<TaskScreen> createState() => _TaskScreenState();
 }
 
 class _TaskScreenState extends State<TaskScreen> {
-  // ── Brand Colors ──
   static const Color primaryGreen = Color(0xFF1B4332);
-  static const Color softGreenBg = Color(0xFFE8F5E9);
 
-  // ── Sample Data ──
-  final List<_Task> _tasks = [
-    _Task(
-      id: '1',
-      title: 'Submit Mobile App Dev Project Proposal',
-      description: 'Complete LifeSync documentation with group members.',
-      dueDate: DateTime.now().add(const Duration(hours: 3)),
-      category: 'Study',
-      priority: 'High',
-      isCompleted: true,
-    ),
-    _Task(
-      id: '2',
-      title: 'Review Budget and Monthly Expenses',
-      description: 'Check grocery, transport, and bills breakdown.',
-      dueDate: DateTime.now().add(const Duration(hours: 6)),
-      category: 'Personal',
-      priority: 'Medium',
-    ),
-    _Task(
-      id: '3',
-      title: 'Plan Wardrobe for Upcoming Presentation',
-      description: 'Select formal clothes and coordinate shoes/accessories.',
-      dueDate: DateTime.now().add(const Duration(days: 1)),
-      category: 'Study',
-      priority: 'High',
-    ),
-    _Task(
-      id: '4',
-      title: 'Pick up groceries & household essentials',
-      description: 'Milk, bread, fruits, and laundry detergent.',
-      dueDate: DateTime.now().add(const Duration(days: 2)),
-      category: 'Household',
-      priority: 'Low',
-    ),
+  static const _filters = [
+    'All',
+    'Pending',
+    'Completed',
+    'Study',
+    'Work',
+    'Household',
+    'Personal',
+    'Health',
+    'Deadline',
   ];
+  static const _categories = [
+    'Study',
+    'Work',
+    'Household',
+    'Personal',
+    'Health',
+    'Deadline',
+  ];
+  static const _priorities = ['High', 'Medium', 'Low'];
 
   String _selectedFilter = 'All';
   String _searchQuery = '';
 
-  final List<String> _filters = ['All', 'Pending', 'Completed', 'Study', 'Work', 'Household', 'Personal'];
-  final List<String> _categories = ['Study', 'Work', 'Household', 'Personal', 'Health', 'Deadline'];
-  final List<String> _priorities = ['High', 'Medium', 'Low'];
-
-  List<_Task> get _filteredTasks {
-    return _tasks.where((t) {
-      final matchSearch = t.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          t.description.toLowerCase().contains(_searchQuery.toLowerCase());
-      if (!matchSearch) return false;
-      if (_selectedFilter == 'Pending') return !t.isCompleted;
-      if (_selectedFilter == 'Completed') return t.isCompleted;
-      if (_selectedFilter != 'All') return t.category == _selectedFilter;
+  List<LifeTask> _filteredTasks(List<LifeTask> tasks) {
+    final query = _searchQuery.trim().toLowerCase();
+    return tasks.where((task) {
+      final matchesSearch = query.isEmpty ||
+          task.title.toLowerCase().contains(query) ||
+          task.description.toLowerCase().contains(query);
+      if (!matchesSearch) return false;
+      if (_selectedFilter == 'Pending') return !task.isCompleted;
+      if (_selectedFilter == 'Completed') return task.isCompleted;
+      if (_selectedFilter != 'All') return task.category == _selectedFilter;
       return true;
-    }).toList();
+    }).toList()
+      ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
   }
 
-  void _showAddEditDialog({_Task? existing}) {
-    final isEdit = existing != null;
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final descCtrl = TextEditingController(text: existing?.description ?? '');
-    DateTime selectedDate = existing?.dueDate ?? DateTime.now().add(const Duration(hours: 2));
-    TimeOfDay selectedTime = TimeOfDay.fromDateTime(selectedDate);
-    String selectedCategory = existing?.category ?? 'Study';
-    String selectedPriority = existing?.priority ?? 'Medium';
+  Future<void> _showTaskDialog({LifeTask? existing}) async {
+    final canEdit = await widget.authAccess.requireAuthentication(
+      context,
+      feature: existing == null ? 'create tasks' : 'edit tasks',
+    );
+    if (!mounted || !canEdit) return;
 
-    showDialog(
+    final formKey = GlobalKey<FormState>();
+    final titleController = TextEditingController(text: existing?.title ?? '');
+    final descriptionController =
+        TextEditingController(text: existing?.description ?? '');
+    var dueAt = existing?.dueAt ?? DateTime.now().add(const Duration(hours: 2));
+    var category = existing?.category ?? _categories.first;
+    var priority = existing?.priority ?? 'Medium';
+    var saving = false;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              child: Padding(
-                padding: const EdgeInsets.all(22),
-                child: SingleChildScrollView(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => DisposeTextControllers(
+          controllers: [titleController, descriptionController],
+          child: AlertDialog(
+            title: Text(existing == null ? 'New Task' : 'Edit Task'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(isEdit ? 'Edit Task' : 'New Task',
-                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: primaryGreen)),
-                          IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-                        ],
+                      TextFormField(
+                        controller: titleController,
+                        autofocus: true,
+                        maxLength: 100,
+                        decoration: const InputDecoration(
+                          labelText: 'Task title',
+                          prefixIcon: Icon(Icons.check_circle_outline),
+                        ),
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                                ? 'Enter a task title.'
+                                : null,
                       ),
-                      const SizedBox(height: 12),
-
-                      // Title
-                      TextField(
-                        controller: titleCtrl,
-                        decoration: const InputDecoration(labelText: 'Task Title *', hintText: 'e.g. Prepare Presentation', prefixIcon: Icon(Icons.check_circle_outline)),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Description
-                      TextField(
-                        controller: descCtrl,
+                      TextFormField(
+                        controller: descriptionController,
+                        maxLength: 500,
                         maxLines: 2,
-                        decoration: const InputDecoration(labelText: 'Description (optional)', hintText: 'Add details or requirements', prefixIcon: Icon(Icons.notes)),
+                        decoration: const InputDecoration(
+                          labelText: 'Description (optional)',
+                          prefixIcon: Icon(Icons.notes),
+                        ),
                       ),
-                      const SizedBox(height: 16),
-
-                      // Date & Time
-                      const Text('Due Date & Time', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
-                            child: InkWell(
-                              onTap: () async {
-                                final picked = await showDatePicker(context: ctx, initialDate: selectedDate, firstDate: DateTime.now().subtract(const Duration(days: 365)), lastDate: DateTime.now().add(const Duration(days: 365)));
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.calendar_today),
+                              label:
+                                  Text(DateFormat('MMM d, yyyy').format(dueAt)),
+                              onPressed: () async {
+                                final picked = await showDatePicker(
+                                  context: dialogContext,
+                                  initialDate: dueAt,
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime.now().add(
+                                    const Duration(days: 3650),
+                                  ),
+                                );
                                 if (picked != null) {
                                   setDialogState(() {
-                                    selectedDate = DateTime(picked.year, picked.month, picked.day, selectedTime.hour, selectedTime.minute);
+                                    dueAt = DateTime(
+                                      picked.year,
+                                      picked.month,
+                                      picked.day,
+                                      dueAt.hour,
+                                      dueAt.minute,
+                                    );
                                   });
                                 }
                               },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                                decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.calendar_today, size: 16, color: primaryGreen),
-                                    const SizedBox(width: 8),
-                                    Text(DateFormat('MMM dd, yyyy').format(selectedDate)),
-                                  ],
-                                ),
-                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: InkWell(
-                              onTap: () async {
-                                final picked = await showTimePicker(context: ctx, initialTime: selectedTime);
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.access_time),
+                              label: Text(DateFormat('h:mm a').format(dueAt)),
+                              onPressed: () async {
+                                final picked = await showTimePicker(
+                                  context: dialogContext,
+                                  initialTime: TimeOfDay.fromDateTime(dueAt),
+                                );
                                 if (picked != null) {
                                   setDialogState(() {
-                                    selectedTime = picked;
-                                    selectedDate = DateTime(selectedDate.year, selectedDate.month, selectedDate.day, picked.hour, picked.minute);
+                                    dueAt = DateTime(
+                                      dueAt.year,
+                                      dueAt.month,
+                                      dueAt.day,
+                                      picked.hour,
+                                      picked.minute,
+                                    );
                                   });
                                 }
                               },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                                decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.access_time, size: 16, color: primaryGreen),
-                                    const SizedBox(width: 8),
-                                    Text(selectedTime.format(ctx)),
-                                  ],
-                                ),
-                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
-
-                      // Category
-                      const Text('Category', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: _categories.map((cat) {
-                          final sel = selectedCategory == cat;
-                          return ChoiceChip(
-                            label: Text(cat),
-                            selected: sel,
-                            selectedColor: primaryGreen.withValues(alpha: 0.15),
-                            labelStyle: TextStyle(color: sel ? primaryGreen : Colors.black87, fontWeight: sel ? FontWeight.bold : FontWeight.normal, fontSize: 12),
-                            onSelected: (v) { if (v) setDialogState(() => selectedCategory = cat); },
-                          );
-                        }).toList(),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: category,
+                        decoration:
+                            const InputDecoration(labelText: 'Category'),
+                        items: _categories
+                            .map((item) => DropdownMenuItem(
+                                  value: item,
+                                  child: Text(item),
+                                ))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => category = value);
+                          }
+                        },
                       ),
-                      const SizedBox(height: 14),
-
-                      // Priority
-                      const Text('Priority Level', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: _priorities.map((p) {
-                          final sel = selectedPriority == p;
-                          Color c = p == 'High' ? Colors.red : p == 'Medium' ? Colors.orange : Colors.green;
-                          return Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  backgroundColor: sel ? c.withValues(alpha: 0.15) : null,
-                                  side: BorderSide(color: sel ? c : Colors.grey.shade300, width: sel ? 2 : 1),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
-                                ),
-                                onPressed: () => setDialogState(() => selectedPriority = p),
-                                child: Text(p, style: TextStyle(color: sel ? c : Colors.grey.shade700, fontWeight: sel ? FontWeight.bold : FontWeight.normal, fontSize: 12)),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 22),
-
-                      // Save Button
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: primaryGreen, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                          onPressed: () {
-                            if (titleCtrl.text.trim().isEmpty) return;
-                            setState(() {
-                              if (isEdit) {
-                                existing.title = titleCtrl.text.trim();
-                                existing.description = descCtrl.text.trim();
-                                existing.dueDate = selectedDate;
-                                existing.category = selectedCategory;
-                                existing.priority = selectedPriority;
-                              } else {
-                                _tasks.insert(0, _Task(
-                                  id: DateTime.now().millisecondsSinceEpoch.toString(),
-                                  title: titleCtrl.text.trim(),
-                                  description: descCtrl.text.trim(),
-                                  dueDate: selectedDate,
-                                  category: selectedCategory,
-                                  priority: selectedPriority,
-                                ));
-                              }
-                            });
-                            Navigator.pop(ctx);
-                          },
-                          child: Text(isEdit ? 'Save Changes' : 'Create Task', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                        ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: priority,
+                        decoration:
+                            const InputDecoration(labelText: 'Priority'),
+                        items: _priorities
+                            .map((item) => DropdownMenuItem(
+                                  value: item,
+                                  child: Text(item),
+                                ))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => priority = value);
+                          }
+                        },
                       ),
                     ],
                   ),
                 ),
               ),
-            );
-          },
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        final canSave =
+                            await widget.authAccess.requireAuthentication(
+                          dialogContext,
+                          feature: 'save tasks',
+                        );
+                        if (!dialogContext.mounted || !canSave) return;
+                        setDialogState(() => saving = true);
+                        final task = LifeTask(
+                          id: existing?.id ?? createLocalId(),
+                          title: titleController.text.trim(),
+                          description: descriptionController.text.trim(),
+                          dueAt: dueAt,
+                          category: category,
+                          priority: priority,
+                          isCompleted: existing?.isCompleted ?? false,
+                        );
+                        try {
+                          if (existing == null) {
+                            await widget.controller.addTask(task);
+                          } else {
+                            await widget.controller.updateTask(task);
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                          _showMessage(existing == null
+                              ? 'Task created.'
+                              : 'Task updated.');
+                        } catch (error) {
+                          if (dialogContext.mounted) {
+                            setDialogState(() => saving = false);
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              SnackBar(
+                                  content: Text('Could not save task: $error')),
+                            );
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Saving…' : 'Save task'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleTask(LifeTask task) async {
+    final canEdit = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'change task status',
+    );
+    if (!mounted || !canEdit) return;
+    try {
+      await widget.controller.updateTask(
+        task.copyWith(isCompleted: !task.isCompleted),
+      );
+    } catch (error) {
+      _showMessage('Could not update task: $error');
+    }
+  }
+
+  Future<void> _deleteTask(LifeTask task) async {
+    final canDelete = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'delete tasks',
+    );
+    if (!mounted || !canDelete) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete task?'),
+        content: Text('“${task.title}” will be removed from this device.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.controller.deleteTask(task.id);
+      _showMessage('Task deleted.');
+    } catch (error) {
+      _showMessage('Could not delete task: $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final tasks = _filteredTasks(widget.controller.tasks);
+        return Scaffold(
+          appBar: AppBar(title: const Text('Tasks & Schedule')),
+          body: Column(
+            children: [
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: TextField(
+                  decoration: InputDecoration(
+                    hintText: 'Search tasks and descriptions',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            tooltip: 'Clear search',
+                            onPressed: () => setState(() => _searchQuery = ''),
+                          ),
+                  ),
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: _filters.map((filter) {
+                    final selected = _selectedFilter == filter;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FilterChip(
+                        label: Text(filter),
+                        selected: selected,
+                        selectedColor: primaryGreen.withValues(alpha: 0.15),
+                        onSelected: (_) =>
+                            setState(() => _selectedFilter = filter),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: tasks.isEmpty
+                    ? _emptyState(
+                        hasTasks: widget.controller.tasks.isNotEmpty,
+                        onAdd: _showTaskDialog,
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        itemCount: tasks.length,
+                        itemBuilder: (context, index) =>
+                            _taskCard(tasks[index]),
+                      ),
+              ),
+            ],
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            heroTag: 'task-add',
+            onPressed: _showTaskDialog,
+            icon: const Icon(Icons.add),
+            label: const Text('Add Task'),
+          ),
         );
       },
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final filtered = _filteredTasks;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Tasks & Schedule')),
-      body: Column(
-        children: [
-          // Search
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: 'Search tasks, deadlines...',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() => _searchQuery = ''))
-                    : null,
+  Widget _emptyState({required bool hasTasks, required VoidCallback onAdd}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.assignment_turned_in_outlined,
+                size: 64, color: Colors.grey.shade400),
+            const SizedBox(height: 12),
+            Text(
+              hasTasks ? 'No matching tasks' : 'No tasks yet',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade700,
               ),
-              onChanged: (v) => setState(() => _searchQuery = v),
             ),
-          ),
-
-          // Filters
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: _filters.map((f) {
-                final sel = _selectedFilter == f;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    label: Text(f),
-                    selected: sel,
-                    selectedColor: primaryGreen.withValues(alpha: 0.15),
-                    labelStyle: TextStyle(color: sel ? primaryGreen : Colors.black87, fontWeight: sel ? FontWeight.bold : FontWeight.normal, fontSize: 12),
-                    onSelected: (_) => setState(() => _selectedFilter = f),
-                  ),
-                );
-              }).toList(),
+            const SizedBox(height: 4),
+            Text(
+              hasTasks
+                  ? 'Try another search or filter.'
+                  : 'Add a task to start organizing your day.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
             ),
-          ),
-          const SizedBox(height: 8),
-
-          // Task List
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.assignment_turned_in_outlined, size: 64, color: Colors.grey.shade400),
-                        const SizedBox(height: 12),
-                        Text('No tasks found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
-                        Text('Tap + to create your first task', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    itemCount: filtered.length,
-                    itemBuilder: (_, i) => _buildTaskCard(filtered[i]),
-                  ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddEditDialog(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Task'),
+            if (!hasTasks) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onAdd,
+                icon: const Icon(Icons.add),
+                label: const Text('Create task'),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildTaskCard(_Task task) {
-    Color pColor = task.priority == 'High' ? Colors.red : task.priority == 'Medium' ? Colors.orange : Colors.green;
-
+  Widget _taskCard(LifeTask task) {
+    final priorityColor = switch (task.priority) {
+      'High' => Colors.red,
+      'Low' => Colors.green,
+      _ => Colors.orange,
+    };
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Checkbox(
               value: task.isCompleted,
               activeColor: primaryGreen,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-              onChanged: (_) => setState(() => task.isCompleted = !task.isCompleted),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
+              onChanged: (_) => _toggleTask(task),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(task.title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, decoration: task.isCompleted ? TextDecoration.lineThrough : null, color: task.isCompleted ? Colors.grey : null)),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: pColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6), border: Border.all(color: pColor.withValues(alpha: 0.3))),
-                        child: Text(task.priority, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: pColor)),
-                      ),
-                    ],
+                  Text(
+                    task.title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      decoration:
+                          task.isCompleted ? TextDecoration.lineThrough : null,
+                      color: task.isCompleted ? Colors.grey : null,
+                    ),
                   ),
                   if (task.description.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text(task.description, style: TextStyle(fontSize: 12, color: task.isCompleted ? Colors.grey : Colors.grey.shade700)),
+                    Text(
+                      task.description,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
                   ],
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(color: softGreenBg, borderRadius: BorderRadius.circular(8)),
-                        child: Text(task.category, style: const TextStyle(fontSize: 11, color: primaryGreen, fontWeight: FontWeight.w600)),
+                      _tag(task.category, primaryGreen),
+                      _tag(task.priority, priorityColor),
+                      Text(
+                        DateFormat('MMM d, yyyy • h:mm a').format(task.dueAt),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
                       ),
-                      const SizedBox(width: 10),
-                      Icon(Icons.calendar_today, size: 12, color: Colors.grey.shade600),
-                      const SizedBox(width: 4),
-                      Text(DateFormat('MMM dd, yyyy • hh:mm a').format(task.dueDate), style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
                     ],
                   ),
                 ],
               ),
             ),
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, size: 20),
-              onSelected: (v) {
-                if (v == 'edit') _showAddEditDialog(existing: task);
-                if (v == 'delete') setState(() => _tasks.removeWhere((t) => t.id == task.id));
+              tooltip: 'Task options',
+              onSelected: (value) {
+                if (value == 'edit') _showTaskDialog(existing: task);
+                if (value == 'delete') _deleteTask(task);
               },
-              itemBuilder: (_) => [
-                const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Edit')])),
-                const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, color: Colors.red, size: 18), SizedBox(width: 8), Text('Delete', style: TextStyle(color: Colors.red))])),
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.edit),
+                    title: Text('Edit'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.delete_outline, color: Colors.red),
+                    title: Text('Delete'),
+                  ),
+                ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _tag(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style:
+            TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
       ),
     );
   }

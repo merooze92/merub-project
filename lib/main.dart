@@ -1,22 +1,58 @@
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 
-// ============================================================
-//  LifeSync — YOUR PERSONAL MANAGER
-//  Uncomment ONE import + ONE home screen at a time to run it.
-// ============================================================
-
+import 'firebase_options.dart';
+import 'screens/budget_screen.dart';
 import 'screens/dashboard_screen.dart';
-// import 'screens/task_screen.dart';
-// import 'screens/wardrobe_screen.dart';
-// import 'screens/budget_screen.dart';
-// import 'screens/lost_found_screen.dart';
+import 'screens/lost_found_screen.dart';
+import 'screens/profile_screen.dart';
+import 'screens/task_screen.dart';
+import 'screens/wardrobe_screen.dart';
+import 'services/auth_service.dart';
+import 'services/data_store.dart';
+import 'state/app_controller.dart';
+import 'widgets/auth_required_prompt.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
   runApp(const LifeSyncApp());
 }
 
-class LifeSyncApp extends StatelessWidget {
-  const LifeSyncApp({super.key});
+class LifeSyncApp extends StatefulWidget {
+  const LifeSyncApp({this.authService, super.key});
+
+  final AuthService? authService;
+
+  @override
+  State<LifeSyncApp> createState() => _LifeSyncAppState();
+}
+
+class _LifeSyncAppState extends State<LifeSyncApp> {
+  late final AuthService _authService;
+  late Future<AppController> _controllerFuture;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _authService =
+        widget.authService ?? const UnconfiguredFirebaseAuthService();
+
+    _controllerFuture = _loadController();
+  }
+
+  Future<AppController> _loadController() async {
+    final store = await LocalDataStore.create();
+    return AppController.load(store);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,18 +80,25 @@ class LifeSyncApp extends StatelessWidget {
         ),
         cardTheme: CardThemeData(
           color: Colors.white,
-          elevation: 2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          elevation: 1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
         floatingActionButtonTheme: FloatingActionButtonThemeData(
           backgroundColor: const Color(0xFF1B4332),
           foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: Colors.grey.shade50,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: Colors.grey.shade300),
@@ -66,17 +109,352 @@ class LifeSyncApp extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFF1B4332), width: 2),
+            borderSide: const BorderSide(
+              color: Color(0xFF1B4332),
+              width: 2,
+            ),
           ),
         ),
       ),
+      home: FutureBuilder<AppController>(
+        future: _controllerFuture,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _StartupErrorScreen(
+              error: snapshot.error!,
+              onRetry: () {
+                setState(() {
+                  _controllerFuture = _loadController();
+                });
+              },
+            );
+          }
 
-      // ── Uncomment ONE home screen at a time ──
-      home: const DashboardScreen(),
-      // home: const TaskScreen(),
-      // home: const WardrobeScreen(),
-      // home: const BudgetScreen(),
-      // home: const LostFoundScreen(),
+          if (!snapshot.hasData) {
+            return const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+
+          return _AuthGate(
+            controller: snapshot.data!,
+            authService: _authService,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _AuthGate extends StatefulWidget {
+  const _AuthGate({
+    required this.controller,
+    required this.authService,
+  });
+
+  final AppController controller;
+  final AuthService authService;
+
+  @override
+  State<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<_AuthGate> {
+  StreamSubscription<LifeSyncAuthUser?>? _authSubscription;
+
+  late final AuthRequiredPrompt _authAccess;
+
+  Object? _authError;
+  bool _hasAuthState = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _authAccess = AuthRequiredPrompt(
+      authService: widget.authService,
+      controller: widget.controller,
+    );
+
+    _listenForAuthChanges();
+  }
+
+  void _listenForAuthChanges() {
+    unawaited(_authSubscription?.cancel());
+
+    _hasAuthState = false;
+    _authError = null;
+
+    _authSubscription = widget.authService.authStateChanges.listen(
+      (user) {
+        widget.controller.setAuthenticatedUser(user);
+
+        if (!mounted) return;
+
+        setState(() {
+          _hasAuthState = true;
+          _authError = null;
+        });
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        widget.controller.setAuthenticatedUser(null);
+
+        if (!mounted) return;
+
+        setState(() {
+          _authError = error;
+          _hasAuthState = true;
+        });
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authSubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_authError != null) {
+      return _AuthStateErrorScreen(
+        onRetry: _listenForAuthChanges,
+        onContinueAsGuest: () {
+          widget.controller.setAuthenticatedUser(null);
+
+          setState(() {
+            _authError = null;
+            _hasAuthState = true;
+          });
+        },
+      );
+    }
+
+    if (!_hasAuthState) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    return _AppShell(
+      controller: widget.controller,
+      authService: widget.authService,
+      authAccess: _authAccess,
+    );
+  }
+}
+
+class _AppShell extends StatefulWidget {
+  const _AppShell({
+    required this.controller,
+    required this.authService,
+    required this.authAccess,
+  });
+
+  final AppController controller;
+  final AuthService authService;
+  final AuthRequiredPrompt authAccess;
+
+  @override
+  State<_AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<_AppShell> {
+  static const _destinations = [
+    NavigationDestination(
+      icon: Icon(Icons.home_outlined),
+      selectedIcon: Icon(Icons.home),
+      label: 'Home',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.checklist_outlined),
+      selectedIcon: Icon(Icons.checklist),
+      label: 'Tasks',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.checkroom_outlined),
+      selectedIcon: Icon(Icons.checkroom),
+      label: 'Wardrobe',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.account_balance_wallet_outlined),
+      selectedIcon: Icon(Icons.account_balance_wallet),
+      label: 'Budget',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.search_outlined),
+      selectedIcon: Icon(Icons.search),
+      label: 'Lost & Found',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.person_outline),
+      selectedIcon: Icon(Icons.person),
+      label: 'Profile',
+    ),
+  ];
+
+  late final List<Widget> _screens = [
+    DashboardScreen(
+      controller: widget.controller,
+      onOpenTasks: () => _selectTab(1),
+      onOpenWardrobe: () => _selectTab(2),
+      onOpenBudget: () => _selectTab(3),
+      onOpenLostFound: () => _selectTab(4),
+      onOpenProfile: () => _selectTab(5),
+    ),
+    TaskScreen(
+      controller: widget.controller,
+      authAccess: widget.authAccess,
+    ),
+    WardrobeScreen(
+      controller: widget.controller,
+      authAccess: widget.authAccess,
+    ),
+    BudgetScreen(
+      controller: widget.controller,
+      authAccess: widget.authAccess,
+    ),
+    LostFoundScreen(
+      controller: widget.controller,
+      authAccess: widget.authAccess,
+    ),
+    ProfileScreen(
+      controller: widget.controller,
+      authService: widget.authService,
+      authAccess: widget.authAccess,
+    ),
+  ];
+
+  int _selectedIndex = 0;
+
+  void _selectTab(int index) {
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: _screens,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        labelBehavior:
+            NavigationDestinationLabelBehavior.onlyShowSelected,
+        destinations: _destinations,
+        onDestinationSelected: _selectTab,
+      ),
+    );
+  }
+}
+
+class _AuthStateErrorScreen extends StatelessWidget {
+  const _AuthStateErrorScreen({
+    required this.onRetry,
+    required this.onContinueAsGuest,
+  });
+
+  final VoidCallback onRetry;
+  final VoidCallback onContinueAsGuest;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 48,
+                color: Colors.red,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'LifeSync could not verify your sign-in.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Check your connection and retry, or continue browsing as a guest. Account-only actions remain unavailable until authentication is verified.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+              TextButton(
+                onPressed: onContinueAsGuest,
+                child: const Text('Continue browsing as guest'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StartupErrorScreen extends StatelessWidget {
+  const _StartupErrorScreen({
+    required this.error,
+    required this.onRetry,
+  });
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 48,
+                color: Colors.red,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'LifeSync could not load your saved data.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text('$error', textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

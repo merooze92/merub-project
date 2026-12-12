@@ -1,0 +1,344 @@
+import 'package:flutter/material.dart';
+
+import '../models/life_sync_models.dart';
+import '../services/auth_service.dart';
+import '../state/app_controller.dart';
+import '../widgets/auth_required_prompt.dart';
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({
+    required this.controller,
+    required this.authService,
+    required this.authAccess,
+    super.key,
+  });
+
+  final AppController controller;
+  final AuthService authService;
+  final AuthRequiredPrompt authAccess;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _emailController;
+  bool _savingProfile = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: widget.controller.profile?.displayName ?? '',
+    );
+    _emailController = TextEditingController(
+      text: widget.controller.profile?.email ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveProfile() async {
+    if (!_formKey.currentState!.validate()) return;
+    final canSave = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'save your profile',
+    );
+    if (!mounted || !canSave) return;
+    setState(() => _savingProfile = true);
+    try {
+      await widget.controller.saveProfile(
+        UserProfile(
+          displayName: _nameController.text.trim(),
+          email: _emailController.text.trim(),
+        ),
+      );
+      _showMessage('Local profile saved on this device.');
+    } catch (error) {
+      _showMessage('Could not save your profile: $error');
+    } finally {
+      if (mounted) setState(() => _savingProfile = false);
+    }
+  }
+
+  Future<void> _clearLocalProfile() async {
+    final canClear = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'clear your profile',
+    );
+    if (!mounted || !canClear) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear local profile?'),
+        content: const Text(
+          'This removes the name and email saved on this device. '
+          'Your tasks and other app data will not be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear profile'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.controller.clearProfile();
+      _nameController.clear();
+      _emailController.clear();
+      _showMessage('Local profile cleared.');
+    } catch (error) {
+      _showMessage('Could not clear your profile: $error');
+    }
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await widget.authService.signOut();
+    } on AuthException catch (error) {
+      _showMessage(error.userMessage);
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final authUser = widget.controller.authenticatedUser;
+        final displayName = widget.controller.userDisplayName;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Profile & Account')),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final width =
+                  constraints.maxWidth > 700 ? 620.0 : double.infinity;
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: SizedBox(
+                    width: width,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              children: [
+                                CircleAvatar(
+                                  radius: 36,
+                                  backgroundColor: const Color(0xFF1B4332)
+                                      .withValues(alpha: 0.1),
+                                  child: const Icon(
+                                    Icons.person,
+                                    size: 38,
+                                    color: Color(0xFF1B4332),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  displayName ?? 'Profile not set',
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                                Text(
+                                  authUser?.email ?? 'Not signed in',
+                                  style: TextStyle(color: Colors.grey.shade600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Form(
+                              key: _formKey,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Local profile',
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'This information is saved on this device and is separate from your account.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  TextFormField(
+                                    controller: _nameController,
+                                    maxLength: 80,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Display name',
+                                      prefixIcon: Icon(Icons.person_outline),
+                                    ),
+                                    validator: (value) =>
+                                        value == null || value.trim().isEmpty
+                                            ? 'Enter a display name.'
+                                            : null,
+                                  ),
+                                  TextFormField(
+                                    controller: _emailController,
+                                    keyboardType: TextInputType.emailAddress,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Email (optional)',
+                                      prefixIcon: Icon(Icons.email_outlined),
+                                    ),
+                                    validator: (value) {
+                                      final email = value?.trim() ?? '';
+                                      if (email.isNotEmpty &&
+                                          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                              .hasMatch(email)) {
+                                        return 'Enter a valid email address.';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                  const SizedBox(height: 16),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed:
+                                          _savingProfile ? null : _saveProfile,
+                                      icon: _savingProfile
+                                          ? const SizedBox(
+                                              height: 18,
+                                              width: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(Icons.save_outlined),
+                                      label: Text(
+                                        _savingProfile
+                                            ? 'Saving…'
+                                            : 'Save local profile',
+                                      ),
+                                    ),
+                                  ),
+                                  if (widget.controller.profile != null)
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton(
+                                        onPressed: _clearLocalProfile,
+                                        child:
+                                            const Text('Clear local profile'),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Account',
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  authUser == null
+                                      ? 'You are browsing as a guest. Sign in or create an account to save your profile.'
+                                      : 'Signed in as ${authUser.email}.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
+                                if (authUser == null) ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton.icon(
+                                      onPressed: () =>
+                                          widget.authAccess.openAuthentication(
+                                        context,
+                                      ),
+                                      icon: const Icon(Icons.login),
+                                      label: const Text('Sign in'),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: TextButton.icon(
+                                      onPressed: () =>
+                                          widget.authAccess.openAuthentication(
+                                        context,
+                                        startWithSignUp: true,
+                                      ),
+                                      icon: const Icon(Icons.person_add_alt_1),
+                                      label: const Text('Create account'),
+                                    ),
+                                  ),
+                                ] else ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton.icon(
+                                      onPressed: _signOut,
+                                      icon: const Icon(Icons.logout),
+                                      label: const Text('Sign out'),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
