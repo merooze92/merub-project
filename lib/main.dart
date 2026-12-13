@@ -43,14 +43,13 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
   void initState() {
     super.initState();
 
-    _authService =
-        widget.authService ?? const UnconfiguredFirebaseAuthService();
+    _authService = widget.authService ?? FirebaseAuthService();
 
     _controllerFuture = _loadController();
   }
 
   Future<AppController> _loadController() async {
-    final store = await LocalDataStore.create();
+    final store = FirestoreDataStore();
     return AppController.load(store);
   }
 
@@ -188,18 +187,29 @@ class _AuthGateState extends State<_AuthGate> {
     _authError = null;
 
     _authSubscription = widget.authService.authStateChanges.listen(
-      (user) {
-        widget.controller.setAuthenticatedUser(user);
+      (user) async {
+        try {
+          await widget.controller.setAuthenticatedUser(user);
 
-        if (!mounted) return;
+          if (!mounted) return;
 
-        setState(() {
-          _hasAuthState = true;
-          _authError = null;
-        });
+          setState(() {
+            _hasAuthState = true;
+            _authError = null;
+          });
+        } catch (error) {
+          await widget.controller.setAuthenticatedUser(null);
+
+          if (!mounted) return;
+
+          setState(() {
+            _authError = error;
+            _hasAuthState = true;
+          });
+        }
       },
       onError: (Object error, StackTrace stackTrace) {
-        widget.controller.setAuthenticatedUser(null);
+        unawaited(widget.controller.setAuthenticatedUser(null));
 
         if (!mounted) return;
 
@@ -223,7 +233,7 @@ class _AuthGateState extends State<_AuthGate> {
       return _AuthStateErrorScreen(
         onRetry: _listenForAuthChanges,
         onContinueAsGuest: () {
-          widget.controller.setAuthenticatedUser(null);
+          unawaited(widget.controller.setAuthenticatedUser(null));
 
           setState(() {
             _authError = null;

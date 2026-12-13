@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:collection';
 
@@ -12,11 +13,12 @@ class AppController extends ChangeNotifier {
 
   final DataStore _store;
   AppSnapshot _snapshot;
+
   LifeSyncAuthUser? _authenticatedUser;
   Future<void> _writeQueue = Future<void>.value();
 
   static Future<AppController> load(DataStore store) async {
-    return AppController._(store, await store.load());
+    return AppController._(store, const AppSnapshot());
   }
 
   bool get isAuthenticated => _authenticatedUser != null;
@@ -24,33 +26,67 @@ class AppController extends ChangeNotifier {
   List<LifeTask> get tasks => isAuthenticated
       ? UnmodifiableListView(_snapshot.tasks)
       : const <LifeTask>[];
+
   List<ClothingItem> get clothing => isAuthenticated
       ? UnmodifiableListView(_snapshot.clothing)
       : const <ClothingItem>[];
+
   List<Outfit> get outfits => isAuthenticated
       ? UnmodifiableListView(_snapshot.outfits)
       : const <Outfit>[];
+
   List<BudgetEntry> get budgetEntries => isAuthenticated
       ? UnmodifiableListView(_snapshot.budgetEntries)
       : const <BudgetEntry>[];
+
   List<LostFoundItem> get lostFoundItems => isAuthenticated
       ? UnmodifiableListView(_snapshot.lostFoundItems)
       : const <LostFoundItem>[];
+
   UserProfile? get profile => isAuthenticated ? _snapshot.profile : null;
+
   LifeSyncAuthUser? get authenticatedUser => _authenticatedUser;
 
   String? get userDisplayName {
     final user = _authenticatedUser;
     if (user == null) return null;
+
     final authenticatedName = user.displayName?.trim();
+
     return authenticatedName == null || authenticatedName.isEmpty
         ? user.email
         : authenticatedName;
   }
 
-  void setAuthenticatedUser(LifeSyncAuthUser? user) {
+  Future<void> setAuthenticatedUser(LifeSyncAuthUser? user) async {
+    final newUserId = user?.id;
+    final currentUserId = _authenticatedUser?.id;
+
+    if (newUserId == currentUserId) return;
+
     _authenticatedUser = user;
+    _snapshot = const AppSnapshot();
+
     notifyListeners();
+
+    if (user == null) return;
+
+    try {
+      final loadedSnapshot = await _store.load(user.id);
+
+      if (_authenticatedUser?.id != user.id) return;
+
+      _snapshot = loadedSnapshot;
+      notifyListeners();
+    } catch (_) {
+      if (_authenticatedUser?.id == user.id) {
+        _authenticatedUser = null;
+        _snapshot = const AppSnapshot();
+        notifyListeners();
+      }
+
+      rethrow;
+    }
   }
 
   Future<void> saveProfile(UserProfile profile) =>
@@ -94,19 +130,24 @@ class AppController extends ChangeNotifier {
   Future<void> deleteClothing(String id) => _commit((current) {
         final remaining =
             current.clothing.where((item) => item.id != id).toList();
+
         final remainingIds = remaining.map((item) => item.id).toSet();
+
         final updatedOutfits = current.outfits
             .map(
               (outfit) => Outfit(
                 id: outfit.id,
                 name: outfit.name,
                 occasion: outfit.occasion,
-                itemIds: outfit.itemIds.where(remainingIds.contains).toList(),
+                itemIds: outfit.itemIds
+                    .where(remainingIds.contains)
+                    .toList(),
                 plannedDate: outfit.plannedDate,
                 notes: outfit.notes,
               ),
             )
             .toList();
+
         return _copy(
           current,
           clothing: remaining,
@@ -145,7 +186,7 @@ class AppController extends ChangeNotifier {
         (current) => _copy(
           current,
           budgetEntries: current.budgetEntries
-              .map((item) => item.id == entry.id ? entry : item)
+              .map((item) => item.id == entry.id ? item : entry)
               .toList(),
         ),
       );
@@ -204,6 +245,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _commit(AppSnapshot Function(AppSnapshot current) update) {
     final userId = _authenticatedUser?.id;
+
     if (userId == null) {
       return Future.error(
         const AuthException(AuthErrorCode.authenticationRequired),
@@ -214,17 +256,20 @@ class AppController extends ChangeNotifier {
       if (_authenticatedUser?.id != userId) {
         throw const AuthException(AuthErrorCode.authenticationRequired);
       }
+
       final next = update(_snapshot);
-      await _store.save(next);
+
+      await _store.save(userId, next);
+
       _snapshot = next;
       notifyListeners();
     });
+
     _writeQueue = operation.then<void>(
       (_) {},
       onError: (Object error, StackTrace stackTrace) {},
     );
+
     return operation;
   }
 }
-
-String createLocalId() => DateTime.now().microsecondsSinceEpoch.toString();

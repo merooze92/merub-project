@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/life_sync_models.dart';
 import '../state/app_controller.dart';
 import '../utils/currency.dart';
+import '../utils/local_id.dart';
 import '../widgets/auth_required_prompt.dart';
 import '../widgets/dispose_text_controllers.dart';
 

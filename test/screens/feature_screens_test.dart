@@ -14,11 +14,11 @@ class _MemoryDataStore implements DataStore {
   AppSnapshot snapshot = const AppSnapshot();
 
   @override
-  Future<AppSnapshot> load() async => snapshot;
+  Future<AppSnapshot> load(String userId) async => snapshot;
 
   @override
-  Future<void> save(AppSnapshot value) async {
-    snapshot = value;
+  Future<void> save(String userId, AppSnapshot snapshot) async {
+    this.snapshot = snapshot;
   }
 }
 
