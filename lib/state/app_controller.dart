@@ -51,10 +51,12 @@ class AppController extends ChangeNotifier {
     if (user == null) return null;
 
     final authenticatedName = user.displayName?.trim();
+    if (authenticatedName != null && authenticatedName.isNotEmpty) {
+      return authenticatedName;
+    }
 
-    return authenticatedName == null || authenticatedName.isEmpty
-        ? user.email
-        : authenticatedName;
+    final profileName = _snapshot.profile?.displayName.trim();
+    return profileName == null || profileName.isEmpty ? null : profileName;
   }
 
   Future<void> setAuthenticatedUser(LifeSyncAuthUser? user) async {

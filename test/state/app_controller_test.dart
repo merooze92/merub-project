@@ -102,13 +102,26 @@ void main() {
       expect(controller.userDisplayName, 'Account Name');
 
       controller.setAuthenticatedUser(
-        const LifeSyncAuthUser(id: 'user-id', email: 'user@example.com'),
+        const LifeSyncAuthUser(id: 'nameless-user', email: 'user@example.com'),
       );
-      expect(controller.userDisplayName, 'user@example.com');
+      expect(controller.userDisplayName, 'Local Name');
 
       controller.setAuthenticatedUser(null);
       expect(controller.userDisplayName, isNull);
       expect(controller.profile, isNull);
+    });
+
+    test('email is not used as the display name when no name is available',
+        () async {
+      final controller = await _authenticatedController(_MemoryDataStore());
+      await controller.setAuthenticatedUser(
+        const LifeSyncAuthUser(
+          id: 'nameless-user',
+          email: 'user@example.com',
+        ),
+      );
+
+      expect(controller.userDisplayName, isNull);
     });
 
     test('guests cannot read or change account data', () async {
