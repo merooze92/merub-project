@@ -23,6 +23,46 @@ class TaskScreen extends StatefulWidget {
 
 class _TaskScreenState extends State<TaskScreen> {
   static const Color primaryGreen = Color(0xFF1B4332);
+  static final _exampleTasks = <LifeTask>[
+    LifeTask(
+      id: 'example-1',
+      title: 'Review weekly goals',
+      description: 'Plan the important tasks for this week.',
+      dueAt: DateTime(2026, 12, 15, 9),
+      category: 'Personal',
+    ),
+    LifeTask(
+      id: 'example-2',
+      title: 'Study Flutter basics',
+      description: 'Practice widgets and navigation.',
+      dueAt: DateTime(2026, 12, 16, 10),
+      category: 'Study',
+      priority: 'High',
+    ),
+    LifeTask(
+      id: 'example-3',
+      title: 'Buy groceries',
+      description: 'Get food and household items.',
+      dueAt: DateTime(2026, 12, 17, 18),
+      category: 'Household',
+    ),
+    LifeTask(
+      id: 'example-4',
+      title: 'Complete assignment',
+      description: 'Finish and test the assignment.',
+      dueAt: DateTime(2026, 12, 18, 16),
+      category: 'Study',
+      priority: 'High',
+    ),
+    LifeTask(
+      id: 'example-5',
+      title: 'Morning workout',
+      description: 'Exercise for thirty minutes.',
+      dueAt: DateTime(2026, 12, 19, 7),
+      category: 'Health',
+      priority: 'Low',
+    ),
+  ];
 
   static const _filters = [
     'All',
@@ -79,7 +119,7 @@ class _TaskScreenState extends State<TaskScreen> {
     var priority = existing?.priority ?? 'Medium';
     var saving = false;
 
-    await showDialog<void>(
+    final result = await showDialog<LifeTask>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => DisposeTextControllers(
@@ -239,17 +279,9 @@ class _TaskScreenState extends State<TaskScreen> {
                           isCompleted: existing?.isCompleted ?? false,
                         );
                         try {
-                          if (existing == null) {
-                            await widget.controller.addTask(task);
-                          } else {
-                            await widget.controller.updateTask(task);
-                          }
                           if (dialogContext.mounted) {
-                            Navigator.pop(dialogContext);
+                            Navigator.pop(dialogContext, task);
                           }
-                          _showMessage(existing == null
-                              ? 'Task created.'
-                              : 'Task updated.');
                         } catch (error) {
                           if (dialogContext.mounted) {
                             setDialogState(() => saving = false);
@@ -267,6 +299,19 @@ class _TaskScreenState extends State<TaskScreen> {
         ),
       ),
     );
+
+    if (result == null) return;
+    try {
+      if (existing == null) {
+        await widget.controller.addTask(result);
+      } else {
+        await widget.controller.updateTask(result);
+      }
+      if (mounted) setState(() {});
+      _showMessage(existing == null ? 'Task created.' : 'Task updated.');
+    } catch (error) {
+      _showMessage('Could not save task: $error');
+    }
   }
 
   Future<void> _toggleTask(LifeTask task) async {
@@ -310,6 +355,7 @@ class _TaskScreenState extends State<TaskScreen> {
     if (confirmed != true) return;
     try {
       await widget.controller.deleteTask(task.id);
+      if (mounted) setState(() {});
       _showMessage('Task deleted.');
     } catch (error) {
       _showMessage('Could not delete task: $error');
@@ -321,6 +367,23 @@ class _TaskScreenState extends State<TaskScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _loadExampleTasks() async {
+    final canAdd = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'load example tasks',
+    );
+    if (!mounted || !canAdd) return;
+    try {
+      for (final task in _exampleTasks) {
+        await widget.controller.addTask(task);
+      }
+      if (mounted) setState(() {});
+      _showMessage('5 example tasks added.');
+    } catch (error) {
+      _showMessage('Could not load example tasks: $error');
+    }
   }
 
   @override
@@ -433,6 +496,12 @@ class _TaskScreenState extends State<TaskScreen> {
                 icon: const Icon(Icons.add),
                 label: const Text('Create task'),
               ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _loadExampleTasks,
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: const Text('Load 5 example tasks'),
+              ),
             ],
           ],
         ),
@@ -448,90 +517,107 @@ class _TaskScreenState extends State<TaskScreen> {
     };
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Checkbox(
-              value: task.isCompleted,
-              activeColor: primaryGreen,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-              onChanged: (_) => _toggleTask(task),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => TaskDetailScreen(task: task),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    task.title,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      decoration:
-                          task.isCompleted ? TextDecoration.lineThrough : null,
-                      color: task.isCompleted ? Colors.grey : null,
-                    ),
-                  ),
-                  if (task.description.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      task.description,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade700,
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(
+                value: task.isCompleted,
+                activeColor: primaryGreen,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                onChanged: (_) => _toggleTask(task),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Hero(
+                      tag: 'task-${task.id}',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Text(
+                          task.title,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            decoration: task.isCompleted
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: task.isCompleted ? Colors.grey : null,
+                          ),
+                        ),
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 8),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      _tag(task.category, primaryGreen),
-                      _tag(task.priority, priorityColor),
+                    if (task.description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
                       Text(
-                        DateFormat('MMM d, yyyy • h:mm a').format(task.dueAt),
+                        task.description,
                         style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade600,
+                          fontSize: 12,
+                          color: Colors.grey.shade700,
                         ),
                       ),
                     ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        _tag(task.category, primaryGreen),
+                        _tag(task.priority, priorityColor),
+                        Text(
+                          DateFormat('MMM d, yyyy • h:mm a').format(task.dueAt),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Task options',
+                onSelected: (value) {
+                  if (value == 'edit') _showTaskDialog(existing: task);
+                  if (value == 'delete') _deleteTask(task);
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.edit),
+                      title: Text('Edit'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.delete_outline, color: Colors.red),
+                      title: Text('Delete'),
+                    ),
                   ),
                 ],
               ),
-            ),
-            PopupMenuButton<String>(
-              tooltip: 'Task options',
-              onSelected: (value) {
-                if (value == 'edit') _showTaskDialog(existing: task);
-                if (value == 'delete') _deleteTask(task);
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: 'edit',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.edit),
-                    title: Text('Edit'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.delete_outline, color: Colors.red),
-                    title: Text('Delete'),
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -548,6 +634,57 @@ class _TaskScreenState extends State<TaskScreen> {
         label,
         style:
             TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+class TaskDetailScreen extends StatelessWidget {
+  const TaskDetailScreen({required this.task, super.key});
+
+  final LifeTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Task Details')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Hero(
+                  tag: 'task-${task.id}',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Text(
+                      task.title,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(task.description.isEmpty
+                    ? 'No description'
+                    : task.description),
+                const SizedBox(height: 12),
+                Text('Category: ${task.category}'),
+                Text('Priority: ${task.priority}'),
+                Text(
+                    'Due: ${DateFormat('MMM d, yyyy • h:mm a').format(task.dueAt)}'),
+                Text(
+                    task.isCompleted ? 'Status: Completed' : 'Status: Pending'),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

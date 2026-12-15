@@ -66,6 +66,7 @@ class ClothingItem {
     this.colorValue = 0xFF1976D2,
     this.season = 'All Season',
     this.notes = '',
+    this.referenceImageBase64 = '',
   });
 
   final String id;
@@ -75,6 +76,7 @@ class ClothingItem {
   final int colorValue;
   final String season;
   final String notes;
+  final String referenceImageBase64;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -84,6 +86,7 @@ class ClothingItem {
         'colorValue': colorValue,
         'season': season,
         'notes': notes,
+        'referenceImageBase64': referenceImageBase64,
       };
 
   factory ClothingItem.fromJson(Map<String, dynamic> json) => ClothingItem(
@@ -94,6 +97,7 @@ class ClothingItem {
         colorValue: json['colorValue'] as int? ?? 0xFF1976D2,
         season: json['season'] as String? ?? 'All Season',
         notes: json['notes'] as String? ?? '',
+        referenceImageBase64: json['referenceImageBase64'] as String? ?? '',
       );
 }
 

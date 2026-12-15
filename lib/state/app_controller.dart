@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:collection';
 
@@ -139,9 +138,7 @@ class AppController extends ChangeNotifier {
                 id: outfit.id,
                 name: outfit.name,
                 occasion: outfit.occasion,
-                itemIds: outfit.itemIds
-                    .where(remainingIds.contains)
-                    .toList(),
+                itemIds: outfit.itemIds.where(remainingIds.contains).toList(),
                 plannedDate: outfit.plannedDate,
                 notes: outfit.notes,
               ),

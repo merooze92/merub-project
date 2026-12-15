@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -5,6 +8,7 @@ import '../models/life_sync_models.dart';
 import '../state/app_controller.dart';
 import '../utils/local_id.dart';
 import '../widgets/auth_required_prompt.dart';
+import '../widgets/clothing_image_preview.dart';
 import '../widgets/dispose_text_controllers.dart';
 
 class WardrobeScreen extends StatefulWidget {
@@ -95,6 +99,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     var season = existing?.season ?? _seasons.first;
     var selectedColorName = existing?.colorName ?? _colorPresets.first.$1;
     var selectedColorValue = existing?.colorValue ?? _colorPresets.first.$2;
+    var referenceImageBase64 = existing?.referenceImageBase64 ?? '';
     var saving = false;
 
     await showDialog<void>(
@@ -226,6 +231,69 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                           prefixIcon: Icon(Icons.notes),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final result = await FilePicker.pickFiles(
+                              type: FileType.custom,
+                              allowedExtensions: [
+                                'jpg',
+                                'jpeg',
+                                'png',
+                                'webp',
+                              ],
+                              dialogTitle: 'Choose a clothing image',
+                            );
+                            if (result.isEmpty) return;
+                            final bytes = await result.first.readAsBytes();
+                            if (bytes.length > 10 * 1024 * 1024) {
+                              if (dialogContext.mounted) {
+                                ScaffoldMessenger.of(dialogContext)
+                                    .showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Please choose an image smaller than 10 MB.',
+                                    ),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+                            setDialogState(() {
+                              referenceImageBase64 = base64Encode(bytes);
+                            });
+                          },
+                          icon: const Icon(Icons.upload_outlined),
+                          label: const Text('Upload Clothing Image'),
+                        ),
+                      ),
+                      if (referenceImageBase64.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            color: Colors.white,
+                            child: Image.memory(
+                              base64Decode(referenceImageBase64),
+                              height: 180,
+                              width: double.infinity,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => setDialogState(() {
+                              referenceImageBase64 = '';
+                            }),
+                            icon: const Icon(Icons.delete_outline, size: 16),
+                            label: const Text('Remove image'),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -256,6 +324,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                           colorValue: selectedColorValue,
                           season: season,
                           notes: notesController.text.trim(),
+                          referenceImageBase64: referenceImageBase64,
                         );
                         try {
                           if (existing == null) {
@@ -681,11 +750,13 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                         : constraints.maxWidth >= 600
                             ? 3
                             : 2;
+                    final tileWidth =
+                        (constraints.maxWidth - 12 * (columns - 1)) / columns;
                     return GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        childAspectRatio: 0.82,
+                        childAspectRatio: tileWidth / 245,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -700,8 +771,24 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     );
   }
 
+  void _openClothingImage(List<ClothingItem> images, int index) {
+    if (index < 0 || index >= images.length) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => ClothingImagePreview(
+          images: images,
+          initialIndex: index,
+        ),
+      ),
+    );
+  }
+
   Widget _clothingCard(ClothingItem item) {
     final color = Color(item.colorValue);
+    final images = widget.controller.clothing
+        .where((clothing) => clothing.referenceImageBase64.isNotEmpty)
+        .toList();
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -709,52 +796,76 @@ class _WardrobeScreenState extends State<WardrobeScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.checkroom,
-                    size: 20,
-                    color: color.computeLuminance() > 0.5
-                        ? Colors.black87
-                        : Colors.white,
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Clothing options',
-                  onSelected: (value) {
-                    if (value == 'edit') _showClothingDialog(existing: item);
-                    if (value == 'delete') _deleteClothing(item);
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.edit),
-                        title: Text('Edit'),
-                      ),
+            SizedBox(
+              height: 120,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Material(
+                    color: Colors.white,
+                    child: InkWell(
+                      key: ValueKey('clothing-image-${item.id}'),
+                      onTap: item.referenceImageBase64.isEmpty
+                          ? null
+                          : () => _openClothingImage(
+                                images,
+                                images
+                                    .indexWhere((image) => image.id == item.id),
+                              ),
+                      child: item.referenceImageBase64.isEmpty
+                          ? Icon(
+                              Icons.checkroom,
+                              size: 36,
+                              color: color.computeLuminance() > 0.5
+                                  ? Colors.black87
+                                  : color,
+                            )
+                          : Image.memory(
+                              base64Decode(item.referenceImageBase64),
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const Icon(Icons.broken_image_outlined),
+                            ),
                     ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.delete_outline, color: Colors.red),
-                        title: Text('Delete'),
-                      ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: PopupMenuButton<String>(
+                      tooltip: 'Clothing options',
+                      onSelected: (value) {
+                        if (value == 'edit') {
+                          _showClothingDialog(existing: item);
+                        }
+
+                        if (value == 'delete') _deleteClothing(item);
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: ListTile(
+                            dense: true,
+                            leading: Icon(Icons.edit),
+                            title: Text('Edit'),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            dense: true,
+                            leading:
+                                Icon(Icons.delete_outline, color: Colors.red),
+                            title: Text('Delete'),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-            const Spacer(),
+            const SizedBox(height: 8),
             Text(
               item.name,
               maxLines: 2,

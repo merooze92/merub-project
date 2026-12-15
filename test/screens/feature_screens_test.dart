@@ -69,6 +69,54 @@ void main() {
     expect(controller.outfits.single.itemIds, [controller.clothing.single.id]);
   });
 
+  testWidgets('opens and navigates full-screen clothing image previews',
+      (tester) async {
+    const image =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    final store = _MemoryDataStore()
+      ..snapshot = const AppSnapshot(
+        clothing: [
+          ClothingItem(
+            id: 'shirt',
+            name: 'White shirt',
+            category: 'Tops',
+            referenceImageBase64: image,
+          ),
+          ClothingItem(
+            id: 'jacket',
+            name: 'Blue jacket',
+            category: 'Outerwear',
+            referenceImageBase64: image,
+          ),
+        ],
+      );
+    final controller = await AppController.load(store);
+    await controller.setAuthenticatedUser(
+      const LifeSyncAuthUser(id: 'test-user', email: 'test@example.com'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WardrobeScreen(
+          controller: controller,
+          authAccess: _authAccess(controller),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('clothing-image-shirt')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Next image'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.text('Blue jacket'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close image preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('White shirt'), findsOneWidget);
+  });
+
   testWidgets('validates and saves a budget transaction', (tester) async {
     final controller = await _controller();
     await tester.pumpWidget(

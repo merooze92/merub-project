@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/life_sync_models.dart';
 import '../services/auth_service.dart';
@@ -26,6 +27,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _emailController;
   bool _savingProfile = false;
+  bool _taskReminder = true;
 
   @override
   void initState() {
@@ -36,6 +38,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _emailController = TextEditingController(
       text: widget.controller.profile?.email ?? '',
     );
+    _loadReminderSetting();
+  }
+
+  Future<void> _loadReminderSetting() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _taskReminder = preferences.getBool('taskReminder') ?? true;
+    });
+  }
+
+  Future<void> _saveReminderSetting(bool value) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('taskReminder', value);
+    if (!mounted) return;
+    setState(() => _taskReminder = value);
   }
 
   @override
@@ -263,6 +281,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ],
                               ),
                             ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Card(
+                          child: SwitchListTile(
+                            title: const Text('Task reminder'),
+                            subtitle:
+                                const Text('Saved setting for task reminders'),
+                            value: _taskReminder,
+                            onChanged: _saveReminderSetting,
                           ),
                         ),
                         const SizedBox(height: 16),

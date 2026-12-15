@@ -18,6 +18,7 @@ void main() {
           name: 'Jacket',
           category: 'Outerwear',
           colorValue: 0xFF1B4332,
+          referenceImageBase64: 'aW1hZ2U=',
         ),
       ],
       outfits: [

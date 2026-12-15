@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -26,6 +25,10 @@ class FirestoreDataStore implements DataStore {
         .doc('snapshot');
   }
 
+  CollectionReference<Map<String, dynamic>> _clothingImages(String userId) {
+    return _document(userId).collection('clothingImages');
+  }
+
   @override
   Future<AppSnapshot> load(String userId) async {
     final document = await _document(userId).get();
@@ -40,12 +43,75 @@ class FirestoreDataStore implements DataStore {
       return const AppSnapshot();
     }
 
+    final imageDocuments = await _clothingImages(userId).get();
+    final imageChunks = <String, Map<int, String>>{};
+    for (final imageDocument in imageDocuments.docs) {
+      final imageData = imageDocument.data();
+      final itemId = imageData['itemId'] as String;
+      final chunkIndex = imageData['chunkIndex'] as int;
+      final chunk = imageData['chunk'] as String;
+      imageChunks.putIfAbsent(itemId, () => {})[chunkIndex] = chunk;
+    }
+
+    final clothing =
+        (data['clothing'] as List<dynamic>? ?? const []).map((rawItem) {
+      final item = Map<String, dynamic>.from(rawItem as Map);
+      final chunks = imageChunks[item['id']];
+      if (chunks != null) {
+        item['referenceImageBase64'] = List.generate(
+          chunks.length,
+          (index) => chunks[index] ?? '',
+        ).join();
+      }
+      return item;
+    }).toList();
+    data['clothing'] = clothing;
+
     return AppSnapshot.fromJson(data);
   }
 
   @override
   Future<void> save(String userId, AppSnapshot snapshot) async {
-    await _document(userId).set(snapshot.toJson());
+    final imageCollection = _clothingImages(userId);
+    final existingImages = await imageCollection.get();
+    if (existingImages.docs.isNotEmpty) {
+      final deleteBatch = _firestore.batch();
+      for (final image in existingImages.docs) {
+        deleteBatch.delete(image.reference);
+      }
+      await deleteBatch.commit();
+    }
+
+    const chunkLength = 500 * 1024;
+    final imageBatch = _firestore.batch();
+    for (var itemIndex = 0; itemIndex < snapshot.clothing.length; itemIndex++) {
+      final item = snapshot.clothing[itemIndex];
+      final image = item.referenceImageBase64;
+      for (var offset = 0, chunkIndex = 0;
+          offset < image.length;
+          offset += chunkLength, chunkIndex++) {
+        final end = offset + chunkLength < image.length
+            ? offset + chunkLength
+            : image.length;
+        imageBatch.set(
+          imageCollection.doc('item_${itemIndex}_chunk_$chunkIndex'),
+          {
+            'itemId': item.id,
+            'chunkIndex': chunkIndex,
+            'chunk': image.substring(offset, end),
+          },
+        );
+      }
+    }
+    await imageBatch.commit();
+
+    final data = snapshot.toJson();
+    data['clothing'] = snapshot.clothing.map((item) {
+      final clothingData = item.toJson();
+      clothingData['referenceImageBase64'] = '';
+      return clothingData;
+    }).toList();
+    await _document(userId).set(data);
   }
 }
 
