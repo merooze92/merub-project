@@ -60,8 +60,16 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _validatePassword(String? value) {
     final password = value ?? '';
     if (password.isEmpty) return 'Enter your password.';
-    if (_mode == _AuthMode.signUp && password.length < 6) {
-      return 'Password must be at least 6 characters.';
+    if (_mode == _AuthMode.signUp) {
+      if (password.length < 7) {
+        return 'Password must be at least 7 characters.';
+      }
+      if (!RegExp(r'[A-Z]').hasMatch(password)) {
+        return 'Password must include at least 1 uppercase letter.';
+      }
+      if (RegExp(r'[0-9]').allMatches(password).length < 2) {
+        return 'Password must include at least 2 numbers.';
+      }
     }
     return null;
   }
