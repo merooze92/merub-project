@@ -248,6 +248,11 @@ class AppSnapshot {
     this.budgetEntries = const [],
     this.lostFoundItems = const [],
     this.profile,
+    this.events = const [],
+    this.trips = const [],
+    this.notifications = const [],
+    this.budgetSettings = const BudgetSettings(),
+    this.notificationSettings = const NotificationSettings(),
   });
 
   final List<LifeTask> tasks;
@@ -256,20 +261,30 @@ class AppSnapshot {
   final List<BudgetEntry> budgetEntries;
   final List<LostFoundItem> lostFoundItems;
   final UserProfile? profile;
+  final List<LifeEvent> events;
+  final List<TravelTrip> trips;
+  final List<LifeNotification> notifications;
+  final BudgetSettings budgetSettings;
+  final NotificationSettings notificationSettings;
 
   Map<String, Object?> toJson() => {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'tasks': tasks.map((item) => item.toJson()).toList(),
         'clothing': clothing.map((item) => item.toJson()).toList(),
         'outfits': outfits.map((item) => item.toJson()).toList(),
         'budgetEntries': budgetEntries.map((item) => item.toJson()).toList(),
         'lostFoundItems': lostFoundItems.map((item) => item.toJson()).toList(),
         'profile': profile?.toJson(),
+        'events': events.map((item) => item.toJson()).toList(),
+        'trips': trips.map((item) => item.toJson()).toList(),
+        'notifications': notifications.map((item) => item.toJson()).toList(),
+        'budgetSettings': budgetSettings.toJson(),
+        'notificationSettings': notificationSettings.toJson(),
       };
 
   factory AppSnapshot.fromJson(Map<String, dynamic> json) {
     final version = json['schemaVersion'] as int? ?? 1;
-    if (version != 1) {
+    if (version != 1 && version != 2) {
       throw FormatException('Unsupported local data version: $version');
     }
 
@@ -292,6 +307,205 @@ class AppSnapshot {
       profile: json['profile'] == null
           ? null
           : UserProfile.fromJson(json['profile'] as Map<String, dynamic>),
+      events: decodeList('events', LifeEvent.fromJson),
+      trips: decodeList('trips', TravelTrip.fromJson),
+      notifications: decodeList('notifications', LifeNotification.fromJson),
+      budgetSettings: json['budgetSettings'] == null
+          ? const BudgetSettings()
+          : BudgetSettings.fromJson(
+              json['budgetSettings'] as Map<String, dynamic>,
+            ),
+      notificationSettings: json['notificationSettings'] == null
+          ? const NotificationSettings()
+          : NotificationSettings.fromJson(
+              json['notificationSettings'] as Map<String, dynamic>,
+            ),
     );
   }
+}
+
+class LifeEvent {
+  const LifeEvent({
+    required this.id,
+    required this.title,
+    required this.startsAt,
+    this.endsAt,
+    this.description = '',
+    this.location = '',
+    this.category = 'Personal',
+  });
+
+  final String id;
+  final String title;
+  final DateTime startsAt;
+  final DateTime? endsAt;
+  final String description;
+  final String location;
+  final String category;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'title': title,
+        'startsAt': startsAt.toIso8601String(),
+        'endsAt': endsAt?.toIso8601String(),
+        'description': description,
+        'location': location,
+        'category': category,
+      };
+
+  factory LifeEvent.fromJson(Map<String, dynamic> json) => LifeEvent(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        startsAt: DateTime.parse(json['startsAt'] as String),
+        endsAt: json['endsAt'] == null
+            ? null
+            : DateTime.parse(json['endsAt'] as String),
+        description: json['description'] as String? ?? '',
+        location: json['location'] as String? ?? '',
+        category: json['category'] as String? ?? 'Personal',
+      );
+}
+
+class TravelLocation {
+  const TravelLocation({
+    required this.label,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final String label;
+  final double latitude;
+  final double longitude;
+
+  Map<String, Object?> toJson() => {
+        'label': label,
+        'latitude': latitude,
+        'longitude': longitude,
+      };
+
+  factory TravelLocation.fromJson(Map<String, dynamic> json) => TravelLocation(
+        label: json['label'] as String? ?? '',
+        latitude: (json['latitude'] as num).toDouble(),
+        longitude: (json['longitude'] as num).toDouble(),
+      );
+}
+
+class TravelTrip {
+  const TravelTrip({
+    required this.id,
+    required this.start,
+    required this.destination,
+    required this.startedAt,
+    this.endedAt,
+    this.status = 'Planned',
+    this.distanceMeters,
+    this.estimatedDurationSeconds,
+  });
+
+  final String id;
+  final TravelLocation start;
+  final TravelLocation destination;
+  final DateTime startedAt;
+  final DateTime? endedAt;
+  final String status;
+  final double? distanceMeters;
+  final int? estimatedDurationSeconds;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'start': start.toJson(),
+        'destination': destination.toJson(),
+        'startedAt': startedAt.toIso8601String(),
+        'endedAt': endedAt?.toIso8601String(),
+        'status': status,
+        'distanceMeters': distanceMeters,
+        'estimatedDurationSeconds': estimatedDurationSeconds,
+      };
+
+  factory TravelTrip.fromJson(Map<String, dynamic> json) => TravelTrip(
+        id: json['id'] as String,
+        start: TravelLocation.fromJson(
+          json['start'] as Map<String, dynamic>,
+        ),
+        destination: TravelLocation.fromJson(
+          json['destination'] as Map<String, dynamic>,
+        ),
+        startedAt: DateTime.parse(json['startedAt'] as String),
+        endedAt: json['endedAt'] == null
+            ? null
+            : DateTime.parse(json['endedAt'] as String),
+        status: json['status'] as String? ?? 'Planned',
+        distanceMeters: (json['distanceMeters'] as num?)?.toDouble(),
+        estimatedDurationSeconds: json['estimatedDurationSeconds'] as int?,
+      );
+}
+
+class LifeNotification {
+  const LifeNotification({
+    required this.id,
+    required this.title,
+    required this.message,
+    required this.createdAt,
+    this.type = 'Reminder',
+    this.isRead = false,
+  });
+
+  final String id;
+  final String title;
+  final String message;
+  final DateTime createdAt;
+  final String type;
+  final bool isRead;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'title': title,
+        'message': message,
+        'createdAt': createdAt.toIso8601String(),
+        'type': type,
+        'isRead': isRead,
+      };
+
+  factory LifeNotification.fromJson(Map<String, dynamic> json) =>
+      LifeNotification(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        message: json['message'] as String,
+        createdAt: DateTime.parse(json['createdAt'] as String),
+        type: json['type'] as String? ?? 'Reminder',
+        isRead: json['isRead'] as bool? ?? false,
+      );
+}
+
+class BudgetSettings {
+  const BudgetSettings({
+    this.monthlyBudget = 0,
+  });
+
+  final double monthlyBudget;
+
+  Map<String, Object?> toJson() => {
+        'monthlyBudget': monthlyBudget,
+      };
+
+  factory BudgetSettings.fromJson(Map<String, dynamic> json) => BudgetSettings(
+        monthlyBudget: (json['monthlyBudget'] as num? ?? 0).toDouble(),
+      );
+}
+
+class NotificationSettings {
+  const NotificationSettings({
+    this.enabled = false,
+  });
+
+  final bool enabled;
+
+  Map<String, Object?> toJson() => {
+        'enabled': enabled,
+      };
+
+  factory NotificationSettings.fromJson(Map<String, dynamic> json) =>
+      NotificationSettings(
+        enabled: json['enabled'] as bool? ?? false,
+      );
 }

@@ -1,19 +1,21 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'firebase_options.dart';
+import 'screens/ai_assistant_screen.dart';
 import 'screens/budget_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/lost_found_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/task_screen.dart';
+import 'screens/travel_screen.dart';
 import 'screens/wardrobe_screen.dart';
 import 'services/auth_service.dart';
 import 'services/data_store.dart';
 import 'state/app_controller.dart';
+import 'theme/lifesync_theme.dart';
 import 'widgets/auth_required_prompt.dart';
 
 Future<void> main() async {
@@ -43,12 +45,20 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
   void initState() {
     super.initState();
 
-    _authService = widget.authService ?? FirebaseAuthService();
+    _authService = widget.authService ??
+        (Firebase.apps.isEmpty
+            ? const UnconfiguredFirebaseAuthService()
+            : FirebaseAuthService());
 
     _controllerFuture = _loadController();
   }
 
   Future<AppController> _loadController() async {
+    if (Firebase.apps.isEmpty) {
+      final store = await LocalDataStore.create();
+      return AppController.load(store);
+    }
+
     final store = FirestoreDataStore();
     return AppController.load(store);
   }
@@ -58,63 +68,7 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
     return MaterialApp(
       title: 'LifeSync',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1B4332),
-          primary: const Color(0xFF1B4332),
-          secondary: const Color(0xFFB5832E),
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF7F9F8),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          centerTitle: false,
-          iconTheme: IconThemeData(color: Color(0xFF1B4332)),
-          titleTextStyle: TextStyle(
-            color: Color(0xFF1B4332),
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        cardTheme: CardThemeData(
-          color: Colors.white,
-          elevation: 1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        floatingActionButtonTheme: FloatingActionButtonThemeData(
-          backgroundColor: const Color(0xFF1B4332),
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.grey.shade50,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: Colors.grey.shade300),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: Colors.grey.shade200),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(
-              color: Color(0xFF1B4332),
-              width: 2,
-            ),
-          ),
-        ),
-      ),
+      theme: LifeSyncTheme.light,
       home: FutureBuilder<AppController>(
         future: _controllerFuture,
         builder: (context, snapshot) {
@@ -302,6 +256,16 @@ class _AppShellState extends State<_AppShell> {
       label: 'Lost & Found',
     ),
     NavigationDestination(
+      icon: Icon(Icons.navigation_outlined),
+      selectedIcon: Icon(Icons.navigation),
+      label: 'Travel',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.auto_awesome_outlined),
+      selectedIcon: Icon(Icons.auto_awesome),
+      label: 'AI',
+    ),
+    NavigationDestination(
       icon: Icon(Icons.person_outline),
       selectedIcon: Icon(Icons.person),
       label: 'Profile',
@@ -315,7 +279,8 @@ class _AppShellState extends State<_AppShell> {
       onOpenWardrobe: () => _selectTab(2),
       onOpenBudget: () => _selectTab(3),
       onOpenLostFound: () => _selectTab(4),
-      onOpenProfile: () => _selectTab(5),
+      onOpenTravel: () => _selectTab(5),
+      onOpenProfile: () => _selectTab(7),
     ),
     TaskScreen(
       controller: widget.controller,
@@ -330,6 +295,14 @@ class _AppShellState extends State<_AppShell> {
       authAccess: widget.authAccess,
     ),
     LostFoundScreen(
+      controller: widget.controller,
+      authAccess: widget.authAccess,
+    ),
+    TravelScreen(
+      controller: widget.controller,
+      authAccess: widget.authAccess,
+    ),
+    AiAssistantScreen(
       controller: widget.controller,
       authAccess: widget.authAccess,
     ),
@@ -350,18 +323,82 @@ class _AppShellState extends State<_AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: _screens,
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        labelBehavior:
-            NavigationDestinationLabelBehavior.onlyShowSelected,
-        destinations: _destinations,
-        onDestinationSelected: _selectTab,
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wideLayout = constraints.maxWidth >= 980;
+        if (!wideLayout) {
+          return Scaffold(
+            body: IndexedStack(
+              index: _selectedIndex,
+              children: _screens,
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _selectedIndex,
+              labelBehavior:
+                  NavigationDestinationLabelBehavior.onlyShowSelected,
+              destinations: _destinations,
+              onDestinationSelected: _selectTab,
+            ),
+          );
+        }
+
+        return Scaffold(
+          body: Row(
+            children: [
+              NavigationRail(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: _selectTab,
+                labelType: NavigationRailLabelType.all,
+                groupAlignment: -0.82,
+                leading: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 24, 12, 28),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: LifeSyncPalette.forest,
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: const Icon(
+                          Icons.auto_awesome,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'LIFESYNC',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: LifeSyncPalette.forest,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+                destinations: _destinations
+                    .map(
+                      (destination) => NavigationRailDestination(
+                        icon: destination.icon,
+                        selectedIcon: destination.selectedIcon,
+                        label: Text(destination.label),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: IndexedStack(
+                  index: _selectedIndex,
+                  children: _screens,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

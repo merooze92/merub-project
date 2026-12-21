@@ -2,7 +2,17 @@
 
 LifeSync is a personal organizer built with Flutter. The app currently includes a
 dashboard, task manager, wardrobe and outfit planner, budget tracker, lost and
-found tracker, and a profile screen.
+found tracker, travel tracking, and a secure AI-assistant integration boundary.
+
+## Integrated and configured locally
+
+- Firebase Authentication and Firestore-backed app snapshots.
+- Open-Meteo weather and browser/app geolocation.
+- OSRM public route calculation and OpenStreetMap map tiles.
+- Gemini-ready Firebase callable Cloud Function with the API key held as a
+  server secret.
+- Versioned snapshot models for tasks, wardrobe, outfits, budget entries,
+  lost/found records, events, trips, notifications, and settings.
 
 ## Run locally
 
@@ -20,15 +30,16 @@ signing key for local development.
 
 ## Current data and authentication behavior
 
-- Tasks, wardrobe items and outfits, budget entries, lost/found records, and the
-  local profile are persisted on the current device using `shared_preferences`.
-- Data is not synced between devices and is not backed up to a server.
+- Authenticated app data is persisted to per-user Firestore documents.
+- Guests can browse the app but account data remains unavailable.
+- Local fallback storage is used only when no Firebase app is initialized,
+  mainly for tests and local development.
 - Guests can open the dashboard and browse all feature screens. Creating,
   editing, or deleting data, and saving profile changes, requires an account.
 - Guest mode shows the app layout and empty states without exposing saved user
   records.
-- Until Firebase is configured, sign-in, account creation, sign-out, and
-  password reset cannot complete; guests can still explore the app.
+- Until Firebase is configured, sign-in and account-only actions cannot
+  complete; guests can still explore the app.
 - The sign-in screen validates login and sign-up input, but no password is
   stored or sent while Firebase is unconfigured.
 - Local preferences are device-local and not encrypted; do not put passwords,

@@ -275,6 +275,64 @@ class _BudgetScreenState extends State<BudgetScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _showBudgetSettings() async {
+    final canEdit = await widget.authAccess.requireAuthentication(
+      context,
+      feature: 'set a monthly budget',
+    );
+    if (!mounted || !canEdit) return;
+
+    final controller = TextEditingController(
+      text: widget.controller.budgetSettings.monthlyBudget == 0
+          ? ''
+          : widget.controller.budgetSettings.monthlyBudget.toStringAsFixed(2),
+    );
+    final formKey = GlobalKey<FormState>();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Monthly budget'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Monthly spending limit',
+              prefixText: 'Rs ',
+            ),
+            validator: (value) {
+              final amount = double.tryParse(value?.trim() ?? '');
+              if (amount == null || !amount.isFinite || amount < 0) {
+                return 'Enter a valid budget.';
+              }
+              return null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
+              await widget.controller.saveBudgetSettings(
+                BudgetSettings(
+                  monthlyBudget: double.parse(controller.text.trim()),
+                ),
+              );
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -295,7 +353,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
         final expenses = _sumType('Expense');
 
         return Scaffold(
-          appBar: AppBar(title: const Text('Budget & Expenses')),
+          appBar: AppBar(
+            title: const Text('Budget & Expenses'),
+            actions: [
+              IconButton(
+                tooltip: 'Monthly budget settings',
+                onPressed: _showBudgetSettings,
+                icon: const Icon(Icons.tune),
+              ),
+            ],
+          ),
           body: Column(
             children: [
               _summary(income, expenses),
@@ -360,6 +427,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
       .fold(0, (total, entry) => total + entry.amount);
 
   Widget _summary(double income, double expenses) {
+    final limit = widget.controller.budgetSettings.monthlyBudget;
+    final progress = limit <= 0 ? 0.0 : expenses / limit;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Card(
@@ -383,10 +452,31 @@ class _BudgetScreenState extends State<BudgetScreen> {
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  'All amounts are stored on this device.',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
+                child: limit <= 0
+                    ? Text(
+                        'Set a monthly budget limit to enable spending alerts.',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey.shade600),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LinearProgressIndicator(
+                            value: progress.clamp(0, 1),
+                            minHeight: 7,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${(progress * 100).toStringAsFixed(0)}% of monthly budget used',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: progress >= 1
+                                  ? Colors.red.shade700
+                                  : Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ],
           ),

@@ -24,7 +24,7 @@ const _testUser = LifeSyncAuthUser(
 
 Future<AppController> _authenticatedController(DataStore store) async {
   final controller = await AppController.load(store);
-  controller.setAuthenticatedUser(_testUser);
+  await controller.setAuthenticatedUser(_testUser);
   return controller;
 }
 
@@ -52,7 +52,7 @@ void main() {
       expect(
           controller.tasks.map((task) => task.id).toSet(), {'first', 'second'});
       final restored = await AppController.load(store);
-      restored.setAuthenticatedUser(_testUser);
+      await restored.setAuthenticatedUser(_testUser);
       expect(restored.tasks, hasLength(2));
       expect(
         restored.tasks.map((task) => task.title).toSet(),
@@ -91,7 +91,7 @@ void main() {
       );
       expect(controller.userDisplayName, 'Test User');
 
-      controller.setAuthenticatedUser(
+      await controller.setAuthenticatedUser(
         const LifeSyncAuthUser(
           id: 'user-id',
           email: 'user@example.com',
@@ -101,12 +101,12 @@ void main() {
 
       expect(controller.userDisplayName, 'Account Name');
 
-      controller.setAuthenticatedUser(
+      await controller.setAuthenticatedUser(
         const LifeSyncAuthUser(id: 'nameless-user', email: 'user@example.com'),
       );
       expect(controller.userDisplayName, 'Local Name');
 
-      controller.setAuthenticatedUser(null);
+      await controller.setAuthenticatedUser(null);
       expect(controller.userDisplayName, isNull);
       expect(controller.profile, isNull);
     });
@@ -149,7 +149,7 @@ void main() {
           ),
         ),
       );
-      controller.setAuthenticatedUser(_testUser);
+      await controller.setAuthenticatedUser(_testUser);
       expect(controller.tasks.single.id, 'private-task');
     });
   });

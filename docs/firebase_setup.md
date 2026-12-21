@@ -1,5 +1,9 @@
 # Firebase integration handoff
 
+The project now includes generated Firebase client configuration and Firebase
+Authentication/Firestore adapters. Deploy-time credentials and secrets still
+depend on the target Firebase project.
+
 Firebase is **not configured or connected** in this repository. There are no
 Firebase project IDs, generated Firebase options, service-account keys, or
 Firestore security rules checked in.
@@ -96,3 +100,38 @@ do not deploy permissive test rules.
 - Add owner-scoped Firestore security rules and test them in the Firebase
   Emulator Suite.
 - Decide local-to-cloud migration and sign-out data retention behavior.
+
+## Gemini Cloud Function setup
+
+1. Install the Firebase CLI and authenticate:
+   `firebase login`
+2. Select this project: `firebase use lifesync-bc39f`
+3. Create the Gemini secret:
+   `firebase functions:secrets:set GEMINI_API_KEY`
+4. Install function dependencies:
+   `cd functions && npm install`
+5. Deploy the callable:
+   `firebase deploy --only functions`
+6. Open LifeSync as an authenticated user and use the AI tab.
+
+The key remains in Firebase Functions Secret Manager. It is never added to
+Flutter assets or `dart-define` values. The callable verifies authentication,
+reads only `users/{uid}/appData/snapshot`, and rejects unauthenticated calls.
+
+## Weather, location, maps, and routes
+
+- Weather uses Open-Meteo and requires no API key.
+- Location uses the geolocation service and requests permission only when the
+  user explicitly loads weather or starts travel.
+- Routes use the public OSRM demonstration endpoint and OpenStreetMap tiles.
+  For production traffic, use a licensed routing/map provider and host review
+  the provider's usage and tile policies.
+- Chrome/Flutter Web foreground tracking is not background tracking.
+  Android background location is not implemented by this web-ready foundation.
+
+## Notification limitations
+
+In-app notification settings and the notification data model are implemented.
+Browser notifications and Firebase Cloud Messaging require a follow-up platform
+implementation and explicit permission from the user. No notification is sent
+without an actual application event.

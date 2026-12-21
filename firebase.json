@@ -1,1 +1,4 @@
 {"flutter":{"platforms":{"android":{"default":{"projectId":"lifesync-bc39f","appId":"1:217315656696:android:ff713b55e2c5f85a35cc0d","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"lifesync-bc39f","configurations":{"web":"1:217315656696:web:2a36ce94d1a713d535cc0d"}}}}}}
+  "functions": {
+    "source": "functions"
+  },"flutter":{"platforms":{"android":{"default":{"projectId":"lifesync-bc39f","appId":"1:217315656696:android:ff713b55e2c5f85a35cc0d","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"lifesync-bc39f","configurations":{"web":"1:217315656696:web:2a36ce94d1a713d535cc0d"}}}}}}

@@ -1,4 +1,3 @@
-
 import 'package:firebase_auth/firebase_auth.dart';
 
 class LifeSyncAuthUser {
@@ -45,14 +44,12 @@ class AuthException implements Exception {
           'Firebase Authentication is not configured yet.',
         AuthErrorCode.authenticationRequired =>
           'Sign in or create an account to manage your data.',
-        AuthErrorCode.invalidEmail =>
-          'Enter a valid email address.',
+        AuthErrorCode.invalidEmail => 'Enter a valid email address.',
         AuthErrorCode.emailAlreadyInUse =>
           'An account already exists for this email.',
         AuthErrorCode.weakPassword =>
           'Choose a stronger password with at least 6 characters.',
-        AuthErrorCode.wrongCredentials =>
-          'Email or password is incorrect.',
+        AuthErrorCode.wrongCredentials => 'Email or password is incorrect.',
         AuthErrorCode.userDisabled =>
           'This account has been disabled. Contact support.',
         AuthErrorCode.tooManyRequests =>
@@ -108,8 +105,8 @@ class FirebaseAuthService implements AuthService {
   @override
   Stream<LifeSyncAuthUser?> get authStateChanges {
     return _auth.authStateChanges().map(
-      (user) => user == null ? null : _mapUser(user),
-    );
+          (user) => user == null ? null : _mapUser(user),
+        );
   }
 
   AuthException _mapFirebaseError(FirebaseAuthException error) {
@@ -227,8 +224,7 @@ class UnconfiguredFirebaseAuthService implements AuthService {
   bool get isConfigured => false;
 
   @override
-  Stream<LifeSyncAuthUser?> get authStateChanges =>
-      Stream.value(null);
+  Stream<LifeSyncAuthUser?> get authStateChanges => Stream.value(null);
 
   @override
   Future<LifeSyncAuthUser> signIn({

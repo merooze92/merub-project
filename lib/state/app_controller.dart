@@ -44,6 +44,23 @@ class AppController extends ChangeNotifier {
 
   UserProfile? get profile => isAuthenticated ? _snapshot.profile : null;
 
+  List<LifeEvent> get events =>
+      isAuthenticated ? UnmodifiableListView(_snapshot.events) : const [];
+
+  List<TravelTrip> get trips =>
+      isAuthenticated ? UnmodifiableListView(_snapshot.trips) : const [];
+
+  List<LifeNotification> get notifications => isAuthenticated
+      ? UnmodifiableListView(_snapshot.notifications)
+      : const [];
+
+  BudgetSettings get budgetSettings =>
+      isAuthenticated ? _snapshot.budgetSettings : const BudgetSettings();
+
+  NotificationSettings get notificationSettings => isAuthenticated
+      ? _snapshot.notificationSettings
+      : const NotificationSettings();
+
   LifeSyncAuthUser? get authenticatedUser => _authenticatedUser;
 
   String? get userDisplayName {
@@ -222,6 +239,82 @@ class AppController extends ChangeNotifier {
         ),
       );
 
+  Future<void> addEvent(LifeEvent event) =>
+      _commit((current) => _copy(current, events: [...current.events, event]));
+
+  Future<void> updateEvent(LifeEvent event) => _commit(
+        (current) => _copy(
+          current,
+          events: current.events
+              .map((item) => item.id == event.id ? event : item)
+              .toList(),
+        ),
+      );
+
+  Future<void> deleteEvent(String id) => _commit(
+        (current) => _copy(
+          current,
+          events: current.events.where((item) => item.id != id).toList(),
+        ),
+      );
+
+  Future<void> addTrip(TravelTrip trip) =>
+      _commit((current) => _copy(current, trips: [...current.trips, trip]));
+
+  Future<void> updateTrip(TravelTrip trip) => _commit(
+        (current) => _copy(
+          current,
+          trips: current.trips
+              .map((item) => item.id == trip.id ? trip : item)
+              .toList(),
+        ),
+      );
+
+  Future<void> deleteTrip(String id) => _commit(
+        (current) => _copy(
+          current,
+          trips: current.trips.where((item) => item.id != id).toList(),
+        ),
+      );
+
+  Future<void> addNotification(LifeNotification notification) => _commit(
+        (current) => _copy(
+          current,
+          notifications: [...current.notifications, notification],
+        ),
+      );
+
+  Future<void> markNotificationRead(String id) => _commit(
+        (current) => _copy(
+          current,
+          notifications: current.notifications
+              .map(
+                (item) => item.id == id
+                    ? LifeNotification(
+                        id: item.id,
+                        title: item.title,
+                        message: item.message,
+                        createdAt: item.createdAt,
+                        type: item.type,
+                        isRead: true,
+                      )
+                    : item,
+              )
+              .toList(),
+        ),
+      );
+
+  Future<void> saveBudgetSettings(BudgetSettings settings) =>
+      _commit((current) => _copy(current, budgetSettings: settings));
+
+  Future<void> saveNotificationSettings(
+    NotificationSettings settings,
+  ) =>
+      _commit((current) => _copy(
+            current,
+            notificationSettings: settings,
+          ));
+
   AppSnapshot _copy(
     AppSnapshot current, {
     List<LifeTask>? tasks,
@@ -230,6 +323,11 @@ class AppController extends ChangeNotifier {
     List<BudgetEntry>? budgetEntries,
     List<LostFoundItem>? lostFoundItems,
     UserProfile? profile,
+    List<LifeEvent>? events,
+    List<TravelTrip>? trips,
+    List<LifeNotification>? notifications,
+    BudgetSettings? budgetSettings,
+    NotificationSettings? notificationSettings,
     bool clearProfile = false,
   }) {
     return AppSnapshot(
@@ -239,6 +337,12 @@ class AppController extends ChangeNotifier {
       budgetEntries: budgetEntries ?? current.budgetEntries,
       lostFoundItems: lostFoundItems ?? current.lostFoundItems,
       profile: clearProfile ? null : profile ?? current.profile,
+      events: events ?? current.events,
+      trips: trips ?? current.trips,
+      notifications: notifications ?? current.notifications,
+      budgetSettings: budgetSettings ?? current.budgetSettings,
+      notificationSettings:
+          notificationSettings ?? current.notificationSettings,
     );
   }
 

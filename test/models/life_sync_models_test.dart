@@ -62,7 +62,7 @@ void main() {
 
   test('rejects unknown data schema versions', () {
     expect(
-      () => AppSnapshot.fromJson({'schemaVersion': 2}),
+      () => AppSnapshot.fromJson({'schemaVersion': 3}),
       throwsFormatException,
     );
   });

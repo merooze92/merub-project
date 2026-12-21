@@ -4,6 +4,23 @@ import 'package:lifesync/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('dashboard shell adapts to mobile and desktop widths',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(const LifeSyncApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Your day at a glance'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Your day at a glance'), findsOneWidget);
+
+    await tester.binding.setSurfaceSize(null);
+  });
+
   testWidgets('guests can browse screens and choose whether to authenticate',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
