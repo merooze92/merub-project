@@ -148,6 +148,11 @@ class BudgetEntry {
     required this.category,
     required this.date,
     this.notes = '',
+    this.account = '',
+    this.target = '',
+    this.version = 0,
+    this.reference = '',
+    this.source = 'Manual',
   });
 
   final String id;
@@ -157,6 +162,8 @@ class BudgetEntry {
   final String category;
   final DateTime date;
   final String notes;
+  final String account, target, reference, source;
+  final int version;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -166,9 +173,19 @@ class BudgetEntry {
         'category': category,
         'date': date.toIso8601String(),
         'notes': notes,
+        'account': account,
+        'target': target,
+        'version': version,
+        'reference': reference,
+        'source': source,
       };
 
   factory BudgetEntry.fromJson(Map<String, dynamic> json) => BudgetEntry(
+        account: json['account'] ?? '',
+        target: json['target'] ?? '',
+        reference: json['reference'] ?? '',
+        source: json['source'] ?? 'Manual',
+        version: json['version'] ?? 0,
         id: json['id'] as String,
         title: json['title'] as String,
         amount: (json['amount'] as num).toDouble(),

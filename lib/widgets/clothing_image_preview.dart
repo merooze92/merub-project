@@ -7,12 +7,14 @@ import '../models/life_sync_models.dart';
 class ClothingImagePreview extends StatefulWidget {
   const ClothingImagePreview({
     required this.images,
+    this.onAction,
     required this.initialIndex,
     super.key,
   });
 
   final List<ClothingItem> images;
   final int initialIndex;
+  final void Function(ClothingItem, String)? onAction;
 
   @override
   State<ClothingImagePreview> createState() => _ClothingImagePreviewState();
@@ -62,6 +64,14 @@ class _ClothingImagePreviewState extends State<ClothingImagePreview> {
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
+          if (widget.onAction != null)
+            PopupMenuButton<String>(
+                tooltip: 'Clothing options',
+                itemBuilder: (_) => clothingActions(image),
+                onSelected: (action) {
+                  Navigator.pop(context);
+                  widget.onAction!(image, action);
+                }),
           IconButton(
             icon: const Icon(Icons.zoom_out),
             tooltip: 'Zoom out',
@@ -92,6 +102,22 @@ class _ClothingImagePreviewState extends State<ClothingImagePreview> {
               ),
             ),
           ),
+          if (widget.onAction != null)
+            SafeArea(
+                top: false,
+                child: Wrap(alignment: WrapAlignment.center, children: [
+                  for (final entry in const {
+                    'owned': 'Make an Outfit from This',
+                    'creative': 'You Try AI Outfit'
+                  }.entries)
+                    TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          widget.onAction!(image, entry.key);
+                        },
+                        icon: const Icon(Icons.auto_awesome, size: 16),
+                        label: Text(entry.value))
+                ])),
           if (widget.images.length > 1)
             Padding(
               padding: const EdgeInsets.all(12),
@@ -120,3 +146,21 @@ class _ClothingImagePreviewState extends State<ClothingImagePreview> {
     );
   }
 }
+
+List<PopupMenuEntry<String>> clothingActions(ClothingItem item) => [
+      if (item.referenceImageBase64.isNotEmpty) ...const [
+        PopupMenuItem(value: 'owned', child: Text('Make an Outfit from This')),
+        PopupMenuItem(value: 'creative', child: Text('You Try AI Outfit')),
+        PopupMenuDivider(),
+      ],
+      const PopupMenuItem(
+          value: 'edit',
+          child: ListTile(
+              dense: true, leading: Icon(Icons.edit), title: Text('Edit'))),
+      const PopupMenuItem(
+          value: 'delete',
+          child: ListTile(
+              dense: true,
+              leading: Icon(Icons.delete_outline, color: Colors.red),
+              title: Text('Delete'))),
+    ];

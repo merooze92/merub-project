@@ -1,122 +1,97 @@
-# Firebase integration handoff
+# LifeSync Part 1 setup and verification
 
-The project now includes generated Firebase client configuration and Firebase
-Authentication/Firestore adapters. Deploy-time credentials and secrets still
-depend on the target Firebase project.
+## Confirm the Firebase project before deploying
 
-Firebase is **not configured or connected** in this repository. There are no
-Firebase project IDs, generated Firebase options, service-account keys, or
-Firestore security rules checked in.
+The checked-in Android, iOS and web clients point to `lifesync-bc39f`.
+The local untracked `.firebaserc` observed during development instead mapped
+the alias `lifesync-bc39f` to `library-5a1d7`. Resolve that collision first.
+Use `firebase projects:list` and `firebase use --add` to select the actual
+LifeSync project and give it the distinct alias `lifesync-part1`. Verify
+the resulting mapping in `.firebaserc` before running commands below.
 
-Guests can open the dashboard and browse every screen. Data-changing actions
-require an authenticated user and offer sign-in, sign-up, or a return to
-browsing. Until a Firebase-backed `AuthService` is configured, account actions
-intentionally fail with a configuration message.
+Confirm email/password sign-in, a default Firestore database, Firebase Cloud
+Messaging, billing for Cloud Functions and Node 22 support in the target project.
+Review the deployed rules and merge any other required collections into
+`firestore.rules` before publishing. Deploying rules replaces the current set.
+Keep the device registry and delivery receipts inaccessible to clients.
 
-## Configure a Firebase project
+## Gemini and Firebase Functions
 
-1. Create a Firebase project and register the Android, iOS, and/or web
-   applications using their final application identifiers and domains.
-2. Install the Firebase CLI and FlutterFire CLI in your development
-   environment, then run `flutterfire configure` from this project.
-3. Add `firebase_core`, `firebase_auth`, and `cloud_firestore` through `flutter
-   pub add` only when the Firebase project is ready.
-4. Copy `config/firebase.example.json` to `config/firebase.local.json` and fill
-   the Firebase client configuration values, or use the generated FlutterFire
-   options file. `firebase.local.json` is ignored by Git. The compile-time
-   values are available through `FirebaseEnvironment` and can be supplied with
-   `--dart-define-from-file=config/firebase.local.json`.
-5. Initialize Firebase with the generated/platform-specific options before the
-   app controller is loaded. Treat Firebase client configuration as
-   environment-specific; never put service-account credentials or Admin SDK
-   secrets in the Flutter app.
-6. Implement a Firebase-backed `AuthService` and inject it in `lib/main.dart`
-   in place of `UnconfiguredFirebaseAuthService`. Set `isConfigured` only after
-   Firebase initialization succeeds. Map Firebase auth-state changes to
-   `LifeSyncAuthUser`, and map Firebase Auth error codes to `AuthErrorCode`.
-7. Implement sign-in, account creation, sign-out, and password reset with
-   Firebase Auth. During account creation, set the Firebase Auth display name
-   and create `users/{uid}` in Firestore with the `UserProfile` fields before
-   reporting registration as complete. Handle profile-write failure explicitly;
-   do not show a successful registration if the profile was not saved.
-8. Firebase Auth's auth-state stream is the source of truth for restored
-   sessions and logout. Authenticated users can access their app data; guests
-   see the layout and empty states, not stored records.
-9. Keep local preferences separate from authenticated data until a per-user
-   Firestore/offline data strategy is implemented. Define UID ownership,
-   migration, sign-out retention, and conflict behavior before syncing records.
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
+Paste it only at the Firebase CLI secret prompt. Keep it out of Dart, Git,
+build flags, logs and chat. Install the server dependencies from the lockfile.
 
-## Suggested Firestore structure
-
-Use the authenticated UID as the ownership boundary:
-
-```text
-users/{uid}                         profile document
-users/{uid}/tasks/{taskId}
-users/{uid}/clothing/{clothingId}
-users/{uid}/outfits/{outfitId}
-users/{uid}/budgetEntries/{entryId}
-users/{uid}/lostFoundItems/{itemId}
+```sh
+npm ci --prefix functions
+firebase functions:secrets:set GEMINI_API_KEY --project lifesync-part1
+firebase deploy --only firestore:rules --project lifesync-part1
+firebase deploy --only functions:lifesyncAssistant,functions:lifesyncOutfit,functions:reminderDevice,functions:importantTask --project lifesync-part1
 ```
 
-The Dart models in `lib/models/life_sync_models.dart` provide JSON
-serialization for these records. Keep IDs stable when syncing, store dates as
-Firestore timestamps, and validate data both in the client and Firestore
-security rules. Rules must restrict reads/writes to the authenticated owner;
-do not deploy permissive test rules.
+The callable region is us-central1. Redeploy AI functions after rotating the
+[secret](https://firebase.google.com/docs/functions/config-env).
+The default model is [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite).
+Override it with `GEMINI_MODEL=gemini-3.1-flash-lite` in ignored `functions/.env`.
+Choose a model with multimodal input and structured JSON output.
+[Free-tier terms and quotas](https://ai.google.dev/gemini-api/docs/pricing)
+depend on project eligibility. Review data-use terms before processing personal
+photos or financial activity. Set billing alerts and project quotas before rollout.
 
-## Existing service boundary
+Chat shares the last six successful turns, the profile name, task and event
+summaries, clothing, outfits, lost items and recent destination
+labels with Gemini. It omits email, GPS coordinates and photos. History lives
+in the current session. The wardrobe action asks for consent and sends resized
+clothing photos and metadata. Creative mode uses the selected item alone.
+It displays an outfit board with swatches and styling details. No synthetic
+photograph is produced. The wardrobe request limit is 300 items and 18 MB
+of encoded thumbnails. The current model uses a separate request for each look.
 
-- `AuthService` separates UI and state from Firebase Authentication. The current
-  `UnconfiguredFirebaseAuthService` always reports that Firebase is missing; it
-  never simulates a successful login. It includes a password-reset operation
-  and typed auth error codes for a future Firebase adapter.
-- `AuthScreen` contains sign-in, sign-up, and password-reset forms. Input is
-  validated locally, but credentials are not stored and actions cannot succeed
-  until the Firebase service is implemented and configured.
-- The app listens to `AuthService.authStateChanges`. A restored account updates
-  the user context; a null state opens guest mode. On stream errors, users can
-  retry authentication or explicitly continue as a guest. Write actions remain
-  gated until authentication is verified.
-- `DataStore` is the persistence boundary used by `AppController`.
-- `LocalDataStore` currently stores the versioned app snapshot on-device using
-  `shared_preferences`. This is suitable for the current small personal data
-  set, not a server database or a large offline cache.
-- Before adding Firestore sync, replace or extend `DataStore` with
-  per-collection CRUD/watch operations. Avoid uploading the full local snapshot
-  for every edit; define ownership, offline conflict handling, deletion
-  propagation, and migration behavior first.
-- The current local snapshot is device-wide, not UID-scoped. Scope local
-  persistence by authenticated UID or replace it with Firestore before enabling
-  multiple accounts on one device; migrate legacy local data intentionally.
+For the separate financial ledger, SMS, Gmail and opt-in financial insights, see [Part 2 setup](part2_finance.md).
 
-## Remaining Firebase-specific work
+## Data and notifications
 
-- Create/register the Firebase project and platform applications.
-- Generate and supply environment-specific FlutterFire configuration.
-- Add Firebase SDK dependencies and initialize Firebase.
-- Implement Firebase Auth and Firestore-backed profile creation, map provider
-  errors to `AuthErrorCode`, and inject the service.
-- Add owner-scoped Firestore security rules and test them in the Firebase
-  Emulator Suite.
-- Decide local-to-cloud migration and sign-out data retention behavior.
+- Existing schema v2 and one saved profile per UID remain at
+  `users/{uid}/appData/snapshot`. The existing `clothingImages` subcollection
+  stores image chunks. Optional writerSession and writerDevice fields identify
+  local writes. No migration is required. Concurrent snapshot edits can still
+  overwrite one another. Large image changes may need multiple write batches.
+- `reminderDevices/{tokenHash}` stores a UID and FCM token through the callable.
+  A deliveries subcollection records event IDs for duplicate suppression.
+  The high-priority task trigger sends a generic alert to other registered
+  devices. A closed device refreshes local schedules on the next app launch.
+- Mobile users can accept the one-time prompt or enable notifications in
+  Profile and device settings. The app schedules the next 60 local alerts,
+  refreshing after data changes and resume. Task alerts fire an hour before,
+  at the deadline and an hour after if still incomplete. Event alerts fire
+  15 minutes before and at the start. Planned outfits use 8 am local time.
+  Android uses inexact alarms, so delivery can be delayed by the OS.
+  The web app has an in-app reminder center only.
+- For iOS, open Runner in Xcode, select the signing team, enable Push
+  Notifications and configure an APNs key in Firebase Cloud Messaging.
+  Verify the signing profile and entitlement for distribution. See
+  [Firebase's Flutter client setup](https://firebase.google.com/docs/cloud-messaging/flutter/client).
+  For Android install the Android SDK and use a Play Services device.
+  Configure the production signing key before distributing a release.
 
-## Gemini Cloud Function setup
+## Verification
 
-1. Install the Firebase CLI and authenticate:
-   `firebase login`
-2. Select this project: `firebase use lifesync-bc39f`
-3. Create the Gemini secret:
-   `firebase functions:secrets:set GEMINI_API_KEY`
-4. Install function dependencies:
-   `cd functions && npm install`
-5. Deploy the callable:
-   `firebase deploy --only functions`
-6. Open LifeSync as an authenticated user and use the AI tab.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter build web
+firebase emulators:exec --only firestore --project demo-lifesync 'GCLOUD_PROJECT=demo-lifesync node --test functions/index.test.js'
+```
 
-The key remains in Firebase Functions Secret Manager. It is never added to
-Flutter assets or `dart-define` values. The callable verifies authentication,
-reads only `users/{uid}/appData/snapshot`, and rejects unauthenticated calls.
+The emulator suite calls the handlers with test identities, real local Firestore
+and simulated Gemini and FCM transports. No production writes are required.
+
+Before release, verify live responses for travel and outfit follow-ups, then
+test wardrobe matching and creative styling with a real garment photo.
+On both phones test first launch, denial, relaunch, enabling from settings,
+sign-out, task edits and completion, actual delivery with the app closed,
+and cross-device high-priority pushes. Verify the saved name after restarting.
+Use separate test accounts to check isolation.
 
 ## Weather, location, maps, and routes
 
@@ -128,10 +103,3 @@ reads only `users/{uid}/appData/snapshot`, and rejects unauthenticated calls.
   the provider's usage and tile policies.
 - Chrome/Flutter Web foreground tracking is not background tracking.
   Android background location is not implemented by this web-ready foundation.
-
-## Notification limitations
-
-In-app notification settings and the notification data model are implemented.
-Browser notifications and Firebase Cloud Messaging require a follow-up platform
-implementation and explicit permission from the user. No notification is sent
-without an actual application event.

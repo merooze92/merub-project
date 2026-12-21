@@ -13,8 +13,14 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // Restricted permission is absent from ordinary builds.
+    if (providers.gradleProperty("lifesyncApprovedSms").orNull == "true") {
+        sourceSets.getByName("release").manifest.srcFile("src/approvedSms/AndroidManifest.xml")
     }
 
     defaultConfig {
@@ -47,4 +53,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

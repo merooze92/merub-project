@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../models/life_sync_models.dart';
 import '../services/weather_service.dart';
+import '../services/reminders.dart';
 import '../state/app_controller.dart';
 import '../theme/lifesync_theme.dart';
 import '../utils/currency.dart';
@@ -29,6 +30,98 @@ class DashboardScreen extends StatelessWidget {
   final VoidCallback onOpenLostFound;
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenTravel;
+
+  void _showReminders(BuildContext context) {
+    showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+            child: FractionallySizedBox(
+                heightFactor: .8,
+                child: AnimatedBuilder(
+                    animation: controller,
+                    builder: (context, _) {
+                      final now = DateTime.now();
+                      final overdue = controller.tasks.where(
+                          (t) => !t.isCompleted && t.dueAt.isBefore(now));
+                      final plan = planReminders(now, controller.tasks,
+                          controller.events, controller.outfits);
+                      final unread =
+                          controller.notifications.where((n) => !n.isRead);
+                      return ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          children: [
+                            StudioHeader(
+                                'Reminders',
+                                controller.notificationSettings.enabled
+                                    ? 'Your upcoming schedule and overdue tasks.'
+                                    : 'Device reminders are off. You can still review your schedule here.',
+                                icon: Icons.notifications_none_rounded),
+                            TextButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  onOpenProfile();
+                                },
+                                icon: const Icon(Icons.tune),
+                                label: const Text('Notification settings')),
+                            for (final n in unread)
+                              ListTile(
+                                  title: Text(n.title),
+                                  subtitle: Text(n.message),
+                                  trailing: IconButton(
+                                      tooltip: 'Mark read',
+                                      icon: const Icon(Icons.done),
+                                      onPressed: () async {
+                                        try {
+                                          await controller
+                                              .markNotificationRead(n.id);
+                                        } catch (_) {
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(const SnackBar(
+                                                    content: Text(
+                                                        'Could not update this reminder.')));
+                                          }
+                                        }
+                                      })),
+                            for (final t in overdue)
+                              ListTile(
+                                  leading: Icon(Icons.schedule,
+                                      color:
+                                          Theme.of(context).colorScheme.error),
+                                  title: Text(t.title),
+                                  subtitle: Text(
+                                      'Overdue · ${DateFormat.MMMd().add_jm().format(t.dueAt)}'),
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    onOpenTasks();
+                                  }),
+                            if (overdue.isEmpty &&
+                                plan.isEmpty &&
+                                unread.isEmpty)
+                              const Padding(
+                                  padding: EdgeInsets.all(22),
+                                  child: Text(
+                                      'All caught up. Add a deadline or plan an outfit to see it here.',
+                                      textAlign: TextAlign.center)),
+                            for (final r in plan
+                                .where((r) => !r.key.startsWith('late/')))
+                              ListTile(
+                                  leading: const Icon(
+                                      Icons.event_available_outlined),
+                                  title: Text(r.body),
+                                  subtitle: Text(
+                                      '${r.title} · ${DateFormat.MMMd().add_jm().format(r.time)}'),
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    r.key.startsWith('look/')
+                                        ? onOpenWardrobe()
+                                        : onOpenTasks();
+                                  })
+                          ]);
+                    }))));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,16 +175,31 @@ class DashboardScreen extends StatelessWidget {
                       color: Colors.white, size: 19),
                 ),
                 const SizedBox(width: 10),
-                const Text('LifeSync'),
+                const Flexible(
+                    child: Text('LifeSync', overflow: TextOverflow.ellipsis)),
               ],
             ),
             actions: [
+              if (controller.isAuthenticated)
+                IconButton(
+                    tooltip: 'Reminder center',
+                    onPressed: () => _showReminders(context),
+                    icon: Badge(
+                        isLabelVisible:
+                            pending.any((t) => t.dueAt.isBefore(now)) ||
+                                controller.notifications.any((n) => !n.isRead),
+                        child: const Icon(Icons.notifications_none_rounded))),
               TextButton.icon(
                 onPressed: onOpenProfile,
                 icon: const Icon(Icons.account_circle_outlined),
-                label: Text(controller.isAuthenticated
-                    ? controller.userDisplayName ?? 'Profile'
-                    : 'Guest'),
+                label: ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * .28),
+                    child: Text(
+                        controller.isAuthenticated
+                            ? controller.userDisplayName ?? 'Profile'
+                            : 'Guest',
+                        overflow: TextOverflow.ellipsis)),
               ),
               const SizedBox(width: 10),
             ],
@@ -122,7 +230,7 @@ class DashboardScreen extends StatelessWidget {
                             title: name == null ? greeting : '$greeting, $name',
                             date: DateFormat('EEEE, MMMM d').format(now),
                             pending: pending.length,
-                            balance: formatRupees(income - expenses),
+                            balance: formatRupees(controller.financialBalance),
                           ),
                         ),
                         const SizedBox(height: 18),
@@ -156,6 +264,7 @@ class DashboardScreen extends StatelessWidget {
                             SizedBox(
                               width: cardWidth,
                               child: _BudgetCard(
+                                balance: controller.financialBalance,
                                 income: income,
                                 expenses: expenses,
                                 limit: controller.budgetSettings.monthlyBudget,
@@ -211,7 +320,9 @@ class DashboardScreen extends StatelessWidget {
   }
 
   double _sumType(String type) => controller.budgetEntries
-      .where((entry) => entry.type == type)
+      .where((entry) =>
+          entry.type == type &&
+          DateUtils.isSameMonth(entry.date, DateTime.now()))
       .fold(0, (sum, entry) => sum + entry.amount);
 }
 
@@ -415,42 +526,35 @@ class _DashboardWeatherState extends State<_DashboardWeather> {
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: weather == null
-            ? Row(
-                children: [
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
                   _weatherIcon(Icons.location_searching, colorScheme.primary),
                   const SizedBox(width: 14),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                         Text(
-                          _error == null
-                              ? 'Local weather'
-                              : 'Weather could not be loaded',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 3),
+                            _error == null
+                                ? 'Local weather'
+                                : 'Weather could not be loaded',
+                            style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 4),
                         Text(
-                          _error ??
-                              'Allow location access to see live conditions and a helpful suggestion.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
+                            _error ??
+                                'Allow location access to see live conditions and a helpful suggestion.',
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ])),
+                ]),
+                const SizedBox(height: 12),
+                FilledButton.tonal(
                     onPressed: _loading ? null : _load,
                     child: _loading
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(_error == null ? 'Check weather' : 'Try again'),
-                  ),
-                ],
-              )
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : Text(_error == null ? 'Check weather' : 'Try again')),
+              ])
             : LayoutBuilder(
                 builder: (context, constraints) {
                   final content = Row(
@@ -715,7 +819,9 @@ class _OutfitItem extends StatelessWidget {
 }
 
 class _BudgetCard extends StatelessWidget {
+  final double balance;
   const _BudgetCard({
+    required this.balance,
     required this.income,
     required this.expenses,
     required this.limit,
@@ -729,7 +835,6 @@ class _BudgetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final balance = income - expenses;
     final progress = limit <= 0 ? 0.0 : (expenses / limit).clamp(0.0, 1.0);
     return _DashboardCard(
       icon: Icons.account_balance_wallet_outlined,

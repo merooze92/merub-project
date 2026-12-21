@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owned(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    match /users/{uid} {
+      allow read, write: if owned(uid);
+      match /finance/ledger {
+        allow read: if owned(uid);
+        match /{collection}/{record} {
+          allow read: if owned(uid) && collection in ['entries', 'alerts', 'audit'];
+        }
+      }
+      match /appData/snapshot {
+        allow read, write: if owned(uid);
+        match /clothingImages/{chunk} {
+          allow read, write: if owned(uid);
+        }
+      }
+    }
+  }
+}

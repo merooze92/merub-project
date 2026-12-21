@@ -154,3 +154,39 @@ class FadeSlideIn extends StatelessWidget {
     );
   }
 }
+
+class StudioHeader extends StatelessWidget {
+  const StudioHeader(this.title, this.subtitle,
+      {super.key, this.icon = Icons.auto_awesome_rounded});
+  final String title, subtitle;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+          gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xff12392f),
+                Color(0xff316853),
+                Color(0xff517861)
+              ]),
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x24133e32), blurRadius: 20, offset: Offset(0, 8))
+          ]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: const Color(0xfff4d89b), size: 30),
+        const SizedBox(height: 22),
+        Text(title,
+            style: Theme.of(context)
+                .textTheme
+                .headlineMedium
+                ?.copyWith(color: Colors.white)),
+        const SizedBox(height: 8),
+        Text(subtitle,
+            style: const TextStyle(color: Color(0xffe2eee8), height: 1.5)),
+      ]));
+}

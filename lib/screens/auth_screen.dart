@@ -118,11 +118,17 @@ class _AuthScreenState extends State<AuthScreen> {
           }
       }
       if (user != null && mounted) {
-        widget.controller?.setAuthenticatedUser(user);
+        await widget.controller?.setAuthenticatedUser(user);
+        if (!mounted) return;
         Navigator.of(context).pop(true);
       }
     } on AuthException catch (error) {
       if (mounted) setState(() => _errorMessage = error.userMessage);
+    } catch (_) {
+      if (mounted) {
+        setState(
+            () => _errorMessage = "Could not load your profile. Please retry.");
+      }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }

@@ -1,3 +1,4 @@
+import 'outfit_screen.dart';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -750,13 +751,14 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                         : constraints.maxWidth >= 600
                             ? 3
                             : 2;
-                    final tileWidth =
-                        (constraints.maxWidth - 12 * (columns - 1)) / columns;
                     return GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        childAspectRatio: tileWidth / 245,
+                        crossAxisCount:
+                            constraints.maxWidth < 355 ? 1 : columns,
+                        mainAxisExtent: 275 +
+                            (MediaQuery.textScalerOf(context).scale(14) - 14) *
+                                6,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -771,6 +773,35 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     );
   }
 
+  Future<void> _action(ClothingItem item, String action) async {
+    if (action == 'edit') _showClothingDialog(existing: item);
+    if (action == 'delete') _deleteClothing(item);
+    if (action == 'owned' || action == 'creative') {
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('Style with Gemini'),
+                  content: Text(action == 'owned'
+                      ? 'Gemini will analyze your wardrobe photos and clothing details to match pieces you own. Only continue with photos you’re comfortable sharing.'
+                      : 'Gemini will analyze this photo and its clothing details to suggest new pieces and colors.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Create look'))
+                  ]));
+      if (!mounted || confirmed != true) return;
+      Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => OutfitScreen(
+                  item, widget.controller.clothing, action == 'creative')));
+    }
+  }
+
   void _openClothingImage(List<ClothingItem> images, int index) {
     if (index < 0 || index >= images.length) return;
     Navigator.of(context).push(
@@ -779,6 +810,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
         builder: (_) => ClothingImagePreview(
           images: images,
           initialIndex: index,
+          onAction: _action,
         ),
       ),
     );
@@ -797,7 +829,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              height: 120,
+              height: 136,
               width: double.infinity,
               child: Stack(
                 fit: StackFit.expand,
@@ -834,32 +866,8 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                     right: 0,
                     child: PopupMenuButton<String>(
                       tooltip: 'Clothing options',
-                      onSelected: (value) {
-                        if (value == 'edit') {
-                          _showClothingDialog(existing: item);
-                        }
-
-                        if (value == 'delete') _deleteClothing(item);
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: 'edit',
-                          child: ListTile(
-                            dense: true,
-                            leading: Icon(Icons.edit),
-                            title: Text('Edit'),
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: ListTile(
-                            dense: true,
-                            leading:
-                                Icon(Icons.delete_outline, color: Colors.red),
-                            title: Text('Delete'),
-                          ),
-                        ),
-                      ],
+                      onSelected: (action) => _action(item, action),
+                      itemBuilder: (_) => clothingActions(item),
                     ),
                   ),
                 ],

@@ -1,3 +1,7 @@
+import 'services/finance_service.dart';
+import 'screens/finance_settings.dart';
+import 'services/reminders.dart';
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -22,7 +26,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+    options: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+        ? null
+        : DefaultFirebaseOptions.currentPlatform,
   );
 
   runApp(const LifeSyncApp());
@@ -119,6 +125,7 @@ class _AuthGateState extends State<_AuthGate> {
 
   late final AuthRequiredPrompt _authAccess;
 
+  Reminders? _reminders;
   Object? _authError;
   bool _hasAuthState = false;
 
@@ -132,6 +139,11 @@ class _AuthGateState extends State<_AuthGate> {
     );
 
     _listenForAuthChanges();
+    if (Reminders.supported && Firebase.apps.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) (_reminders = Reminders(widget.controller)).start(context);
+      });
+    }
   }
 
   void _listenForAuthChanges() {
@@ -142,10 +154,16 @@ class _AuthGateState extends State<_AuthGate> {
 
     _authSubscription = widget.authService.authStateChanges.listen(
       (user) async {
+        if (!mounted) return;
         try {
+          final oldId = widget.controller.authenticatedUser?.id;
+          if (oldId != null && oldId != user?.id) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
           await widget.controller.setAuthenticatedUser(user);
-
-          if (!mounted) return;
+          if (!mounted || widget.controller.authenticatedUser?.id != user?.id) {
+            return;
+          }
 
           setState(() {
             _hasAuthState = true;
@@ -177,6 +195,8 @@ class _AuthGateState extends State<_AuthGate> {
 
   @override
   void dispose() {
+    _reminders?.dispose();
+    widget.controller.dispose();
     unawaited(_authSubscription?.cancel());
     super.dispose();
   }
@@ -206,6 +226,7 @@ class _AuthGateState extends State<_AuthGate> {
     }
 
     return _AppShell(
+      key: ValueKey(widget.controller.authenticatedUser?.id),
       controller: widget.controller,
       authService: widget.authService,
       authAccess: _authAccess,
@@ -215,6 +236,7 @@ class _AuthGateState extends State<_AuthGate> {
 
 class _AppShell extends StatefulWidget {
   const _AppShell({
+    super.key,
     required this.controller,
     required this.authService,
     required this.authAccess,
@@ -307,13 +329,57 @@ class _AppShellState extends State<_AppShell> {
       authAccess: widget.authAccess,
     ),
     ProfileScreen(
+      onSaved: () => _selectTab(0),
       controller: widget.controller,
       authService: widget.authService,
       authAccess: widget.authAccess,
     ),
   ];
 
-  int _selectedIndex = 0;
+  late int _selectedIndex =
+      widget.controller.isAuthenticated && widget.controller.profile == null
+          ? 7
+          : 0;
+
+  bool _sharing = false;
+  bool get _android =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      Firebase.apps.isNotEmpty;
+  @override
+  void initState() {
+    super.initState();
+    if (_android) {
+      financeChannel.setMethodCallHandler((_) async {
+        await _sharedAlert();
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _sharedAlert();
+      });
+    }
+  }
+
+  Future<void> _sharedAlert() async {
+    if (_sharing || widget.controller.finance == null) return;
+    if (await financeChannel.invokeMethod<bool>('hasShare') != true ||
+        !mounted ||
+        _sharing) {
+      return;
+    }
+    _sharing = true;
+    await Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) =>
+                FinanceSettings(widget.controller.finance!, shared: true)));
+    _sharing = false;
+  }
+
+  @override
+  void dispose() {
+    if (_android) financeChannel.setMethodCallHandler(null);
+    super.dispose();
+  }
 
   void _selectTab(int index) {
     setState(() {
@@ -346,6 +412,7 @@ class _AppShellState extends State<_AppShell> {
           body: Row(
             children: [
               NavigationRail(
+                scrollable: true,
                 selectedIndex: _selectedIndex,
                 onDestinationSelected: _selectTab,
                 labelType: NavigationRailLabelType.all,

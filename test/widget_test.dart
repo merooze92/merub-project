@@ -1,9 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifesync/main.dart';
+import 'package:lifesync/services/auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _SignedIn extends UnconfiguredFirebaseAuthService {
+  @override
+  Stream<LifeSyncAuthUser?> get authStateChanges =>
+      Stream.value(const LifeSyncAuthUser(
+          id: 'preview', email: 'test@example.com', displayName: 'Account'));
+}
+
 void main() {
+  testWidgets(
+      'first sign-in selects a profile, returns home and restores the selection',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(LifeSyncApp(authService: _SignedIn()));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile & Account'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'Taylor');
+    await tester.ensureVisible(find.text('Save local profile'));
+    await tester.tap(find.text('Save local profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your day at a glance'), findsOneWidget);
+    expect(find.textContaining('Taylor'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(LifeSyncApp(authService: _SignedIn()));
+    await tester.pumpAndSettle();
+    expect(find.text('Your day at a glance'), findsOneWidget);
+    expect(find.textContaining('Taylor'), findsWidgets);
+    await tester.tap(find.byTooltip('Reminder center'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notification settings'), findsOneWidget);
+  });
+
   testWidgets('dashboard shell adapts to mobile and desktop widths',
       (tester) async {
     SharedPreferences.setMockInitialValues({});

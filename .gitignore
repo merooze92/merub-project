@@ -49,3 +49,7 @@ app.*.map.json
 
 # Firebase client configuration supplied per environment
 /config/firebase.local.json
+
+functions/node_modules/
+functions/.env*
+functions/.secret*

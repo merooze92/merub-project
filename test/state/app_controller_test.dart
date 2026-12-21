@@ -84,12 +84,12 @@ void main() {
       expect(store.snapshot.outfits.single.itemIds, ['shoes']);
     });
 
-    test('authenticated name takes precedence over local profile', () async {
+    test('selected profile takes precedence over account name', () async {
       final controller = await _authenticatedController(_MemoryDataStore());
       await controller.saveProfile(
         const UserProfile(displayName: 'Local Name'),
       );
-      expect(controller.userDisplayName, 'Test User');
+      expect(controller.userDisplayName, 'Local Name');
 
       await controller.setAuthenticatedUser(
         const LifeSyncAuthUser(
@@ -99,7 +99,7 @@ void main() {
         ),
       );
 
-      expect(controller.userDisplayName, 'Account Name');
+      expect(controller.userDisplayName, 'Local Name');
 
       await controller.setAuthenticatedUser(
         const LifeSyncAuthUser(id: 'nameless-user', email: 'user@example.com'),

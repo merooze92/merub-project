@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/life_sync_models.dart';
+import '../utils/local_id.dart';
 
 abstract interface class DataStore {
   Future<AppSnapshot> load(String userId);
@@ -16,6 +17,16 @@ class FirestoreDataStore implements DataStore {
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
+  static String? writerDevice;
+  final _sessionId = createLocalId();
+
+  Stream<void> remoteChanges(String uid) => _document(uid)
+      .snapshots()
+      .where((doc) =>
+          !doc.metadata.hasPendingWrites &&
+          !doc.metadata.isFromCache &&
+          doc.data()?['writerSession'] != _sessionId)
+      .map((_) {});
 
   DocumentReference<Map<String, dynamic>> _document(String userId) {
     return _firestore
@@ -74,16 +85,12 @@ class FirestoreDataStore implements DataStore {
   Future<void> save(String userId, AppSnapshot snapshot) async {
     final imageCollection = _clothingImages(userId);
     final existingImages = await imageCollection.get();
-    if (existingImages.docs.isNotEmpty) {
-      final deleteBatch = _firestore.batch();
-      for (final image in existingImages.docs) {
-        deleteBatch.delete(image.reference);
-      }
-      await deleteBatch.commit();
-    }
-
+    final previous = {for (final doc in existingImages.docs) doc.id: doc};
+    // Commit changed chunks together with the snapshot. Never clear all photos
+    // before a profile, reminder or task write.
     const chunkLength = 500 * 1024;
-    final imageBatch = _firestore.batch();
+    var imageBatch = _firestore.batch();
+    var pendingBytes = 0;
     for (var itemIndex = 0; itemIndex < snapshot.clothing.length; itemIndex++) {
       final item = snapshot.clothing[itemIndex];
       final image = item.referenceImageBase64;
@@ -93,25 +100,39 @@ class FirestoreDataStore implements DataStore {
         final end = offset + chunkLength < image.length
             ? offset + chunkLength
             : image.length;
-        imageBatch.set(
-          imageCollection.doc('item_${itemIndex}_chunk_$chunkIndex'),
-          {
-            'itemId': item.id,
-            'chunkIndex': chunkIndex,
-            'chunk': image.substring(offset, end),
-          },
-        );
+        final id = 'item_${itemIndex}_chunk_$chunkIndex';
+        final old = previous.remove(id)?.data();
+        final chunk = image.substring(offset, end);
+        if (old?['itemId'] == item.id &&
+            old?['chunkIndex'] == chunkIndex &&
+            old?['chunk'] == chunk) {
+          continue;
+        }
+        // Leave room for metadata under Firestore's 10 MiB request limit.
+        if (pendingBytes + chunk.length > 8 * 1024 * 1024) {
+          await imageBatch.commit();
+          imageBatch = _firestore.batch();
+          pendingBytes = 0;
+        }
+        pendingBytes += chunk.length;
+        imageBatch.set(imageCollection.doc(id),
+            {'itemId': item.id, 'chunkIndex': chunkIndex, 'chunk': chunk});
       }
     }
-    await imageBatch.commit();
+    for (final stale in previous.values) {
+      imageBatch.delete(stale.reference);
+    }
 
-    final data = snapshot.toJson();
+    final data = snapshot.toJson()
+      ..['writerDevice'] = writerDevice
+      ..['writerSession'] = _sessionId;
     data['clothing'] = snapshot.clothing.map((item) {
       final clothingData = item.toJson();
       clothingData['referenceImageBase64'] = '';
       return clothingData;
     }).toList();
-    await _document(userId).set(data);
+    imageBatch.set(_document(userId), data);
+    await imageBatch.commit();
   }
 }
 

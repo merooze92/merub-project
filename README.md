@@ -2,15 +2,15 @@
 
 LifeSync is a personal organizer built with Flutter. The app currently includes a
 dashboard, task manager, wardrobe and outfit planner, budget tracker, lost and
-found tracker, travel tracking, and a secure AI-assistant integration boundary.
+found tracker, travel tracking, and Gemini chat, wardrobe styling and mobile reminders.
 
 ## Integrated and configured locally
 
 - Firebase Authentication and Firestore-backed app snapshots.
 - Open-Meteo weather and browser/app geolocation.
 - OSRM public route calculation and OpenStreetMap map tiles.
-- Gemini-ready Firebase callable Cloud Function with the API key held as a
-  server secret.
+- Authenticated Firebase callable functions for Gemini chat and photo analysis.
+  The API key belongs in Secret Manager.
 - Versioned snapshot models for tasks, wardrobe, outfits, budget entries,
   lost/found records, events, trips, notifications, and settings.
 
@@ -47,9 +47,10 @@ signing key for local development.
 - The authentication and data-store interfaces are in `lib/services/`; model
   serialization is in `lib/models/`.
 
-See [docs/firebase_setup.md](docs/firebase_setup.md) for the Firebase integration
-handoff and `config/firebase.example.json` for the environment configuration
-shape. No Firebase values are configured in this repository.
+See [Firebase setup](docs/firebase_setup.md) for the project alias warning,
+Gemini secret, database rules, push configuration and integration tests.
+
+See [Part 2 finance](docs/part2_finance.md) for ledger deployment, privacy, imports and finance tests.
 
 ## Checks
 

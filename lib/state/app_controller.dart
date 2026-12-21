@@ -6,9 +6,11 @@ import 'package:flutter/foundation.dart';
 import '../models/life_sync_models.dart';
 import '../services/auth_service.dart';
 import '../services/data_store.dart';
+import '../services/finance_service.dart';
 
 class AppController extends ChangeNotifier {
-  AppController._(this._store, this._snapshot);
+  AppController._(this._store, this._snapshot, this._financeFactory);
+  final FinanceService Function(String)? _financeFactory;
 
   final DataStore _store;
   AppSnapshot _snapshot;
@@ -16,8 +18,13 @@ class AppController extends ChangeNotifier {
   LifeSyncAuthUser? _authenticatedUser;
   Future<void> _writeQueue = Future<void>.value();
 
-  static Future<AppController> load(DataStore store) async {
-    return AppController._(store, const AppSnapshot());
+  static Future<AppController> load(DataStore store,
+      {FinanceService Function(String)? financeFactory}) async {
+    return AppController._(
+        store,
+        const AppSnapshot(),
+        financeFactory ??
+            (store is FirestoreDataStore ? FinanceService.new : null));
   }
 
   bool get isAuthenticated => _authenticatedUser != null;
@@ -34,8 +41,21 @@ class AppController extends ChangeNotifier {
       ? UnmodifiableListView(_snapshot.outfits)
       : const <Outfit>[];
 
+  FinanceService? _finance;
+  FinanceService? get finance => _finance;
+  double get financialBalance => _finance?.ready == true
+      ? _finance!.total
+      : budgetEntries.fold<double>(
+          0,
+          (sum, e) =>
+              sum +
+              (e.type == 'Income'
+                  ? e.amount
+                  : e.type == 'Expense'
+                      ? -e.amount
+                      : 0));
   List<BudgetEntry> get budgetEntries => isAuthenticated
-      ? UnmodifiableListView(_snapshot.budgetEntries)
+      ? UnmodifiableListView(_finance?.entries ?? _snapshot.budgetEntries)
       : const <BudgetEntry>[];
 
   List<LostFoundItem> get lostFoundItems => isAuthenticated
@@ -51,7 +71,7 @@ class AppController extends ChangeNotifier {
       isAuthenticated ? UnmodifiableListView(_snapshot.trips) : const [];
 
   List<LifeNotification> get notifications => isAuthenticated
-      ? UnmodifiableListView(_snapshot.notifications)
+      ? UnmodifiableListView([...?_finance?.alerts, ..._snapshot.notifications])
       : const [];
 
   BudgetSettings get budgetSettings =>
@@ -67,21 +87,54 @@ class AppController extends ChangeNotifier {
     final user = _authenticatedUser;
     if (user == null) return null;
 
-    final authenticatedName = user.displayName?.trim();
-    if (authenticatedName != null && authenticatedName.isNotEmpty) {
-      return authenticatedName;
-    }
-
-    final profileName = _snapshot.profile?.displayName.trim();
-    return profileName == null || profileName.isEmpty ? null : profileName;
+    final name = profile?.displayName.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final account = user.displayName?.trim();
+    return account == null || account.isEmpty ? null : account;
   }
 
-  Future<void> setAuthenticatedUser(LifeSyncAuthUser? user) async {
-    final newUserId = user?.id;
-    final currentUserId = _authenticatedUser?.id;
+  Future<void> _loading = Future.value();
+  Future<void> get ready => _loading;
+  int _session = 0;
+  StreamSubscription<void>? _updates;
 
-    if (newUserId == currentUserId) return;
+  void _watchAccount(String uid, int session) {
+    final store = _store;
+    if (store is! FirestoreDataStore) return;
+    _updates = store.remoteChanges(uid).listen((_) {
+      _writeQueue = _writeQueue.then((_) async {
+        if (session != _session) return;
+        final current = await store.load(uid);
+        if (session != _session) return;
+        _snapshot = current;
+        notifyListeners();
+      }).catchError((Object _) {
+        debugPrint('Could not refresh LifeSync data.');
+      });
+    }, onError: (Object _) {
+      debugPrint('LifeSync sync unavailable.');
+    });
+  }
 
+  @override
+  void dispose() {
+    _finance?.dispose();
+    _session++;
+    _updates?.cancel();
+    super.dispose();
+  }
+
+  Future<void> setAuthenticatedUser(LifeSyncAuthUser? user) {
+    if (_authenticatedUser?.id == user?.id) {
+      return user == null ? Future.value() : _loading;
+    }
+    return _loading = _loadUser(user, ++_session);
+  }
+
+  Future<void> _loadUser(LifeSyncAuthUser? user, int session) async {
+    unawaited(_updates?.cancel());
+    _finance?.dispose();
+    _finance = null;
     _authenticatedUser = user;
     _snapshot = const AppSnapshot();
 
@@ -92,18 +145,24 @@ class AppController extends ChangeNotifier {
     try {
       final loadedSnapshot = await _store.load(user.id);
 
-      if (_authenticatedUser?.id != user.id) return;
+      if (session != _session) return;
 
       _snapshot = loadedSnapshot;
+      final service = _financeFactory?.call(user.id);
+      if (service != null) {
+        _finance = service;
+        service.addListener(notifyListeners);
+        unawaited(service.start());
+      }
+      _watchAccount(user.id, session);
       notifyListeners();
     } catch (_) {
-      if (_authenticatedUser?.id == user.id) {
+      if (session == _session) {
         _authenticatedUser = null;
         _snapshot = const AppSnapshot();
         notifyListeners();
+        rethrow;
       }
-
-      rethrow;
     }
   }
 
@@ -191,29 +250,36 @@ class AppController extends ChangeNotifier {
         ),
       );
 
-  Future<void> addBudgetEntry(BudgetEntry entry) => _commit(
-        (current) => _copy(
-          current,
-          budgetEntries: [...current.budgetEntries, entry],
-        ),
-      );
+  Future<void> addBudgetEntry(BudgetEntry entry) => _finance != null
+      ? _finance!.save(entry).then<void>((_) {})
+      : _commit(
+          (current) => _copy(
+            current,
+            budgetEntries: [...current.budgetEntries, entry],
+          ),
+        );
 
-  Future<void> updateBudgetEntry(BudgetEntry entry) => _commit(
-        (current) => _copy(
-          current,
-          budgetEntries: current.budgetEntries
-              .map((item) => item.id == entry.id ? item : entry)
-              .toList(),
-        ),
-      );
+  Future<void> updateBudgetEntry(BudgetEntry entry) => _finance != null
+      ? _finance!.save(entry).then<void>((_) {})
+      : _commit(
+          (current) => _copy(
+            current,
+            budgetEntries: current.budgetEntries
+                .map((item) => item.id == entry.id ? item : entry)
+                .toList(),
+          ),
+        );
 
-  Future<void> deleteBudgetEntry(String id) => _commit(
-        (current) => _copy(
-          current,
-          budgetEntries:
-              current.budgetEntries.where((item) => item.id != id).toList(),
-        ),
-      );
+  Future<void> deleteBudgetEntry(String id, {int? version}) => _finance != null
+      ? _finance!
+          .call({'op': 'void', 'id': id, 'version': version}).then<void>((_) {})
+      : _commit(
+          (current) => _copy(
+            current,
+            budgetEntries:
+                current.budgetEntries.where((item) => item.id != id).toList(),
+          ),
+        );
 
   Future<void> addLostFoundItem(LostFoundItem item) => _commit(
         (current) => _copy(
@@ -284,25 +350,28 @@ class AppController extends ChangeNotifier {
         ),
       );
 
-  Future<void> markNotificationRead(String id) => _commit(
-        (current) => _copy(
-          current,
-          notifications: current.notifications
-              .map(
-                (item) => item.id == id
-                    ? LifeNotification(
-                        id: item.id,
-                        title: item.title,
-                        message: item.message,
-                        createdAt: item.createdAt,
-                        type: item.type,
-                        isRead: true,
-                      )
-                    : item,
-              )
-              .toList(),
-        ),
-      );
+  Future<void> markNotificationRead(String id) => id.startsWith('finance-') &&
+          _finance != null
+      ? _finance!.call({'op': 'read', 'id': id.substring(8)}).then<void>((_) {})
+      : _commit(
+          (current) => _copy(
+            current,
+            notifications: current.notifications
+                .map(
+                  (item) => item.id == id
+                      ? LifeNotification(
+                          id: item.id,
+                          title: item.title,
+                          message: item.message,
+                          createdAt: item.createdAt,
+                          type: item.type,
+                          isRead: true,
+                        )
+                      : item,
+                )
+                .toList(),
+          ),
+        );
 
   Future<void> saveBudgetSettings(BudgetSettings settings) =>
       _commit((current) => _copy(current, budgetSettings: settings));
@@ -355,8 +424,10 @@ class AppController extends ChangeNotifier {
       );
     }
 
+    final session = _session;
     final operation = _writeQueue.then((_) async {
-      if (_authenticatedUser?.id != userId) {
+      await _loading;
+      if (session != _session || _authenticatedUser?.id != userId) {
         throw const AuthException(AuthErrorCode.authenticationRequired);
       }
 
@@ -364,6 +435,7 @@ class AppController extends ChangeNotifier {
 
       await _store.save(userId, next);
 
+      if (session != _session) return;
       _snapshot = next;
       notifyListeners();
     });

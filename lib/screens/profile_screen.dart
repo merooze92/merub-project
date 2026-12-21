@@ -1,3 +1,5 @@
+import 'finance_settings.dart';
+import '../services/reminders.dart';
 import 'package:flutter/material.dart';
 
 import '../models/life_sync_models.dart';
@@ -7,12 +9,14 @@ import '../widgets/auth_required_prompt.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
+    this.onSaved,
     required this.controller,
     required this.authService,
     required this.authAccess,
     super.key,
   });
 
+  final VoidCallback? onSaved;
   final AppController controller;
   final AuthService authService;
   final AuthRequiredPrompt authAccess;
@@ -31,10 +35,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(
-      text: widget.controller.profile?.displayName ?? '',
+      text: widget.controller.userDisplayName ?? '',
     );
     _emailController = TextEditingController(
-      text: widget.controller.profile?.email ?? '',
+      text: widget.controller.profile?.email ??
+          widget.controller.authenticatedUser?.email ??
+          '',
     );
   }
 
@@ -78,7 +84,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           email: _emailController.text.trim(),
         ),
       );
-      _showMessage('Local profile saved on this device.');
+      if (!mounted) return;
+      widget.onSaved?.call();
+      _showMessage('Profile saved.');
     } catch (error) {
       _showMessage('Could not save your profile: $error');
     } finally {
@@ -97,7 +105,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Clear local profile?'),
         content: const Text(
-          'This removes the name and email saved on this device. '
+          'This removes the name and email saved in your profile. '
           'Your tasks and other app data will not be deleted.',
         ),
         actions: [
@@ -168,11 +176,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   radius: 36,
                                   backgroundColor: const Color(0xFF1B4332)
                                       .withValues(alpha: 0.1),
-                                  child: const Icon(
-                                    Icons.person,
-                                    size: 38,
-                                    color: Color(0xFF1B4332),
-                                  ),
+                                  child: displayName == null
+                                      ? const Icon(Icons.person,
+                                          size: 38, color: Color(0xFF1B4332))
+                                      : Text(
+                                          displayName.characters.first
+                                              .toUpperCase(),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .headlineLarge),
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
@@ -184,7 +196,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   textAlign: TextAlign.center,
                                 ),
                                 Text(
-                                  authUser?.email ?? 'Not signed in',
+                                  (widget.controller.profile?.email
+                                              .isNotEmpty ??
+                                          false)
+                                      ? widget.controller.profile!.email
+                                      : authUser?.email ?? 'Not signed in',
                                   style: TextStyle(color: Colors.grey.shade600),
                                 ),
                               ],
@@ -209,7 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'This information is saved on this device and is separate from your account.',
+                                    'Choose how LifeSync greets you. This profile syncs with your account.',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey.shade700,
@@ -285,14 +301,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         const SizedBox(height: 16),
                         Card(
-                          child: SwitchListTile(
-                            title: const Text('Task reminder'),
-                            subtitle:
-                                const Text('Saved setting for task reminders'),
-                            value:
-                                widget.controller.notificationSettings.enabled,
-                            onChanged: _saveReminderSetting,
-                          ),
+                          child: Column(children: [
+                            if (widget.controller.finance != null)
+                              ListTile(
+                                  leading: const Icon(
+                                      Icons.account_balance_wallet_outlined),
+                                  title: const Text(
+                                      'Financial integrations & permissions'),
+                                  subtitle: const Text(
+                                      'Import alerts, manage email and spending limits'),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                          builder: (_) => FinanceSettings(
+                                              widget.controller.finance!)))),
+                            SwitchListTile(
+                              secondary: const Icon(
+                                  Icons.notifications_active_outlined),
+                              title: const Text('Reminders'),
+                              subtitle: const Text(
+                                  'Deadlines, overdue tasks, events and planned outfits'),
+                              value: widget
+                                  .controller.notificationSettings.enabled,
+                              onChanged: _saveReminderSetting,
+                            ),
+                            if (Reminders.supported)
+                              ValueListenableBuilder<String>(
+                                  valueListenable: Reminders.status,
+                                  builder: (_, value, __) => ListTile(
+                                      title: Text(value),
+                                      subtitle: const Text(
+                                          'Device notification settings'),
+                                      trailing: const Icon(Icons.open_in_new),
+                                      onTap: Reminders.settings))
+                            else
+                              const ListTile(
+                                  title: Text(
+                                      'Device alerts are available on Android and iOS.')),
+                          ]),
                         ),
                         const SizedBox(height: 16),
                         Card(
