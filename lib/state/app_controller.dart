@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import '../models/life_sync_models.dart';
 import '../services/auth_service.dart';
 import '../services/data_store.dart';
+import '../services/weather_service.dart';
+import '../services/notification_plan.dart';
 import '../services/finance_service.dart';
 
 class AppController extends ChangeNotifier {
@@ -14,6 +16,17 @@ class AppController extends ChangeNotifier {
 
   final DataStore _store;
   AppSnapshot _snapshot;
+  WeatherSnapshot? _weather;
+  DateTime? _weatherAt;
+  WeatherSnapshot? get weather => _weatherAt != null &&
+          DateTime.now().difference(_weatherAt!) < const Duration(hours: 2)
+      ? _weather
+      : null;
+  void cacheWeather(WeatherSnapshot value) {
+    _weather = value;
+    _weatherAt = DateTime.now();
+    notifyListeners();
+  }
 
   LifeSyncAuthUser? _authenticatedUser;
   Future<void> _writeQueue = Future<void>.value();
@@ -70,8 +83,14 @@ class AppController extends ChangeNotifier {
   List<TravelTrip> get trips =>
       isAuthenticated ? UnmodifiableListView(_snapshot.trips) : const [];
 
+  AppSnapshot get suggestionData =>
+      isAuthenticated ? _snapshot : const AppSnapshot();
   List<LifeNotification> get notifications => isAuthenticated
-      ? UnmodifiableListView([...?_finance?.alerts, ..._snapshot.notifications])
+      ? UnmodifiableListView([
+          ...?_finance?.alerts,
+          ..._snapshot.notifications.where(
+              (n) => !n.dismissed && !n.createdAt.isAfter(DateTime.now()))
+        ])
       : const [];
 
   BudgetSettings get budgetSettings =>
@@ -135,6 +154,8 @@ class AppController extends ChangeNotifier {
     unawaited(_updates?.cancel());
     _finance?.dispose();
     _finance = null;
+    _weather = null;
+    _weatherAt = null;
     _authenticatedUser = user;
     _snapshot = const AppSnapshot();
 
@@ -175,14 +196,29 @@ class AppController extends ChangeNotifier {
   Future<void> addTask(LifeTask task) =>
       _commit((current) => _copy(current, tasks: [...current.tasks, task]));
 
-  Future<void> updateTask(LifeTask task) => _commit(
-        (current) => _copy(
-          current,
-          tasks: current.tasks
-              .map((item) => item.id == task.id ? task : item)
-              .toList(),
-        ),
-      );
+  Future<void> updateTask(LifeTask task) => _commit((current) {
+        final old = current.tasks.where((t) => t.id == task.id).firstOrNull;
+        final now = DateTime.now();
+        final p = current.notificationSettings;
+        final completion = old != null &&
+            !old.isCompleted &&
+            task.isCompleted &&
+            p.enabled &&
+            p.tasks;
+        return _copy(current, tasks: [
+          for (final t in current.tasks) t.id == task.id ? task : t
+        ], notifications: [
+          ...current.notifications,
+          if (completion)
+            LifeNotification(
+                id: 'done/${task.id}/${now.microsecondsSinceEpoch}',
+                title: 'Task completed',
+                message: task.title,
+                createdAt: now,
+                type: 'Task',
+                action: 'tasks')
+        ]);
+      });
 
   Future<void> deleteTask(String id) => _commit(
         (current) => _copy(
@@ -343,35 +379,57 @@ class AppController extends ChangeNotifier {
         ),
       );
 
-  Future<void> addNotification(LifeNotification notification) => _commit(
-        (current) => _copy(
-          current,
-          notifications: [...current.notifications, notification],
-        ),
-      );
+  Future<void> addNotification(LifeNotification notification) =>
+      _commit((current) {
+        if (current.notifications.any((n) => n.id == notification.id)) {
+          return current;
+        }
+        if (notification.id.startsWith('smart/') &&
+            (!current.notificationSettings.enabled ||
+                current.notifications.any((n) =>
+                    n.id.startsWith('smart/') &&
+                    notification.createdAt.difference(n.createdAt) <
+                        Duration(
+                            hours: current.notificationSettings.interval)))) {
+          return current;
+        }
+        return _copy(current,
+            notifications: [...current.notifications, notification]);
+      });
+  Future<void> markNotificationRead(String id) =>
+      changeNotification(id, read: true);
+  Future<void> changeNotification(String id,
+      {bool? read, bool? dismissed}) async {
+    if (id.startsWith('finance-') && _finance != null) {
+      await _finance!.call({'op': 'read', 'id': id.substring(8)});
+      return;
+    }
+    await _commit((current) => _copy(current, notifications: [
+          for (final n in current.notifications)
+            n.id == id ? n.copyWith(read: read, hidden: dismissed) : n
+        ]));
+  }
 
-  Future<void> markNotificationRead(String id) => id.startsWith('finance-') &&
-          _finance != null
-      ? _finance!.call({'op': 'read', 'id': id.substring(8)}).then<void>((_) {})
-      : _commit(
-          (current) => _copy(
-            current,
-            notifications: current.notifications
-                .map(
-                  (item) => item.id == id
-                      ? LifeNotification(
-                          id: item.id,
-                          title: item.title,
-                          message: item.message,
-                          createdAt: item.createdAt,
-                          type: item.type,
-                          isRead: true,
-                        )
-                      : item,
-                )
-                .toList(),
-          ),
-        );
+  String? _latestAlert;
+  Future<void> refreshPlan() async {
+    final latest = _snapshot.notifications
+        .where((n) => !n.createdAt.isAfter(DateTime.now()))
+        .lastOrNull
+        ?.id;
+    if (latest != _latestAlert) {
+      _latestAlert = latest;
+      notifyListeners();
+    }
+    await _commit((current) {
+      final updated = reconcileHistory(current, DateTime.now());
+      if (updated.length == current.notifications.length &&
+          updated.asMap().entries.every((e) => mapEquals(
+              e.value.toJson(), current.notifications[e.key].toJson()))) {
+        return current;
+      }
+      return _copy(current, notifications: updated);
+    });
+  }
 
   Future<void> saveBudgetSettings(BudgetSettings settings) =>
       _commit((current) => _copy(current, budgetSettings: settings));
@@ -408,7 +466,18 @@ class AppController extends ChangeNotifier {
       profile: clearProfile ? null : profile ?? current.profile,
       events: events ?? current.events,
       trips: trips ?? current.trips,
-      notifications: notifications ?? current.notifications,
+      notifications: tasks == null &&
+              trips == null &&
+              events == null &&
+              clothing == null &&
+              outfits == null &&
+              notificationSettings == null
+          ? notifications ?? current.notifications
+          : (notifications ?? current.notifications)
+              .where((n) =>
+                  !n.id.startsWith('smart/') ||
+                  !n.createdAt.isAfter(DateTime.now()))
+              .toList(),
       budgetSettings: budgetSettings ?? current.budgetSettings,
       notificationSettings:
           notificationSettings ?? current.notificationSettings,
@@ -431,7 +500,10 @@ class AppController extends ChangeNotifier {
         throw const AuthException(AuthErrorCode.authenticationRequired);
       }
 
-      final next = update(_snapshot);
+      final changed = update(_snapshot);
+      if (identical(changed, _snapshot)) return;
+      final next = _copy(changed,
+          notifications: reconcileHistory(changed, DateTime.now()));
 
       await _store.save(userId, next);
 

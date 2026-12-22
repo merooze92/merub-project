@@ -67,6 +67,7 @@ class ClothingItem {
     this.season = 'All Season',
     this.notes = '',
     this.referenceImageBase64 = '',
+    this.attributes = const {},
   });
 
   final String id;
@@ -77,6 +78,7 @@ class ClothingItem {
   final String season;
   final String notes;
   final String referenceImageBase64;
+  final Map<String, String> attributes;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -87,6 +89,7 @@ class ClothingItem {
         'season': season,
         'notes': notes,
         'referenceImageBase64': referenceImageBase64,
+        'attributes': attributes,
       };
 
   factory ClothingItem.fromJson(Map<String, dynamic> json) => ClothingItem(
@@ -97,6 +100,7 @@ class ClothingItem {
         colorValue: json['colorValue'] as int? ?? 0xFF1976D2,
         season: json['season'] as String? ?? 'All Season',
         notes: json['notes'] as String? ?? '',
+        attributes: Map<String, String>.from(json['attributes'] ?? {}),
         referenceImageBase64: json['referenceImageBase64'] as String? ?? '',
       );
 }
@@ -465,6 +469,8 @@ class LifeNotification {
     required this.createdAt,
     this.type = 'Reminder',
     this.isRead = false,
+    this.action = '',
+    this.dismissed = false,
   });
 
   final String id;
@@ -472,7 +478,17 @@ class LifeNotification {
   final String message;
   final DateTime createdAt;
   final String type;
-  final bool isRead;
+  final bool isRead, dismissed;
+  final String action;
+  LifeNotification copyWith({bool? read, bool? hidden}) => LifeNotification(
+      id: id,
+      title: title,
+      message: message,
+      createdAt: createdAt,
+      type: type,
+      isRead: read ?? isRead,
+      action: action,
+      dismissed: hidden ?? dismissed);
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -481,6 +497,8 @@ class LifeNotification {
         'createdAt': createdAt.toIso8601String(),
         'type': type,
         'isRead': isRead,
+        'action': action,
+        'dismissed': dismissed,
       };
 
   factory LifeNotification.fromJson(Map<String, dynamic> json) =>
@@ -490,6 +508,8 @@ class LifeNotification {
         message: json['message'] as String,
         createdAt: DateTime.parse(json['createdAt'] as String),
         type: json['type'] as String? ?? 'Reminder',
+        action: json['action'] ?? '',
+        dismissed: json['dismissed'] ?? false,
         isRead: json['isRead'] as bool? ?? false,
       );
 }
@@ -511,18 +531,66 @@ class BudgetSettings {
 }
 
 class NotificationSettings {
-  const NotificationSettings({
-    this.enabled = false,
-  });
-
-  final bool enabled;
-
-  Map<String, Object?> toJson() => {
+  const NotificationSettings(
+      {this.enabled = false,
+      this.tasks = true,
+      this.summary = true,
+      this.planned = true,
+      this.wardrobe = false,
+      this.weather = false,
+      this.travel = false,
+      this.productivity = false,
+      this.ai = false,
+      this.quietStart = 22,
+      this.quietEnd = 7,
+      this.interval = 24,
+      this.preferences = ''});
+  final bool enabled,
+      tasks,
+      summary,
+      planned,
+      wardrobe,
+      weather,
+      travel,
+      productivity,
+      ai;
+  final int quietStart, quietEnd, interval;
+  final String preferences;
+  bool get smart => wardrobe || weather || travel || productivity;
+  bool quiet(DateTime at) => quietStart < quietEnd
+      ? at.hour >= quietStart && at.hour < quietEnd
+      : quietStart != quietEnd && (at.hour >= quietStart || at.hour < quietEnd);
+  Map<String, dynamic> toJson() => {
         'enabled': enabled,
+        'tasks': tasks,
+        'summary': summary,
+        'planned': planned,
+        'wardrobe': wardrobe,
+        'weather': weather,
+        'travel': travel,
+        'productivity': productivity,
+        'ai': ai,
+        'quietStart': quietStart,
+        'quietEnd': quietEnd,
+        'interval': interval,
+        'preferences': preferences,
+        'offset': DateTime.now().timeZoneOffset.inMinutes
       };
-
-  factory NotificationSettings.fromJson(Map<String, dynamic> json) =>
+  NotificationSettings withChanges(Map<String, dynamic> changes) =>
+      NotificationSettings.fromJson({...toJson(), ...changes});
+  factory NotificationSettings.fromJson(Map<String, dynamic> j) =>
       NotificationSettings(
-        enabled: json['enabled'] as bool? ?? false,
-      );
+          enabled: j['enabled'] == true,
+          tasks: j['tasks'] != false,
+          summary: j['summary'] != false,
+          planned: j['planned'] != false,
+          wardrobe: j['wardrobe'] == true,
+          weather: j['weather'] == true,
+          travel: j['travel'] == true,
+          productivity: j['productivity'] == true,
+          ai: j['ai'] == true,
+          quietStart: j['quietStart'] ?? 22,
+          quietEnd: j['quietEnd'] ?? 7,
+          interval: j['interval'] ?? 24,
+          preferences: j['preferences'] ?? '');
 }

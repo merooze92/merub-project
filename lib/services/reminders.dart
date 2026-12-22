@@ -8,54 +8,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:geolocator/geolocator.dart';
+import 'weather_service.dart';
+import 'ai_assistant_service.dart';
 import '../models/life_sync_models.dart';
 import '../state/app_controller.dart';
 import 'data_store.dart';
 
-class Reminder {
-  Reminder(this.key, this.title, this.body, this.time);
-  final String key, title, body;
-  final DateTime time;
-  int get id =>
-      key.codeUnits.fold<int>(17, (h, c) => (31 * h + c) & 0x7fffffff);
-  String get payload => '$key|${time.millisecondsSinceEpoch}|$title|$body';
-}
-
-List<Reminder> planReminders(DateTime now, Iterable<LifeTask> tasks,
-    Iterable<LifeEvent> events, Iterable<Outfit> outfits) {
-  final result = <String, Reminder>{};
-  void add(String key, String title, String body, DateTime at) {
-    if (at.isAfter(now)) result[key] = Reminder(key, title, body, at);
-  }
-
-  for (final t in tasks.where((t) => !t.isCompleted)) {
-    add(
-        'soon/${t.id}',
-        t.priority == 'High' ? 'Important · due in an hour' : 'Due in an hour',
-        t.title,
-        t.dueAt.subtract(const Duration(hours: 1)));
-    add('due/${t.id}', 'Task due', t.title, t.dueAt);
-    add('late/${t.id}', 'Task overdue', t.title,
-        t.dueAt.add(const Duration(hours: 1)));
-  }
-  for (final e in events) {
-    add('event/${e.id}', 'Starts in 15 minutes', e.title,
-        e.startsAt.subtract(const Duration(minutes: 15)));
-    add('start/${e.id}', 'Starting now', e.title, e.startsAt);
-  }
-  for (final o in outfits) {
-    final d = o.plannedDate;
-    if (d != null) {
-      add('look/${o.id}', 'Today’s outfit', o.name,
-          DateTime(d.year, d.month, d.day, 8));
-    }
-  }
-  return result.values.toList()..sort((a, b) => a.time.compareTo(b.time));
-}
+import 'notification_plan.dart';
+export 'notification_plan.dart' show planReminders, Reminder;
 
 class Reminders with WidgetsBindingObserver {
   Reminders(this.controller);
   final AppController controller;
+  static final opened = ValueNotifier<String?>(null);
+  static void route(String? payload) {
+    if (payload != null) opened.value = payload.split('|').first;
+  }
+
+  String? lastDone;
+
   static bool get supported =>
       !kIsWeb &&
       [TargetPlatform.android, TargetPlatform.iOS]
@@ -71,7 +43,7 @@ class Reminders with WidgetsBindingObserver {
           importance: Importance.high, priority: Priority.high),
       iOS: DarwinNotificationDetails());
   StreamSubscription<String>? refresh;
-  StreamSubscription<fcm.RemoteMessage>? foreground;
+  StreamSubscription<fcm.RemoteMessage>? foreground, openedPush;
   bool closed = false;
   Future<void> queue = Future.value();
   String? owner, token;
@@ -87,12 +59,18 @@ class Reminders with WidgetsBindingObserver {
 
   Future<void> start(BuildContext context) async {
     try {
-      await local.initialize(const InitializationSettings(
-          android: AndroidInitializationSettings('ic_reminder'),
-          iOS: DarwinInitializationSettings(
-              requestAlertPermission: false,
-              requestBadgePermission: false,
-              requestSoundPermission: false)));
+      await local.initialize(
+          const InitializationSettings(
+              android: AndroidInitializationSettings('ic_reminder'),
+              iOS: DarwinInitializationSettings(
+                  requestAlertPermission: false,
+                  requestBadgePermission: false,
+                  requestSoundPermission: false)),
+          onDidReceiveNotificationResponse: (r) => route(r.payload));
+      final launch = await local.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true) {
+        route(launch?.notificationResponse?.payload);
+      }
       final prefs = await SharedPreferences.getInstance();
       if (shouldExplain(
               granted: await allowed(),
@@ -127,10 +105,17 @@ class Reminders with WidgetsBindingObserver {
       // Admin SDK sends to FCM tokens. FID registration is opt-in.
       // ignore: deprecated_member_use
       refresh = messaging.onTokenRefresh.listen((_) => sync());
+      openedPush = fcm.FirebaseMessaging.onMessageOpenedApp
+          .listen((m) => route(m.data['action'] as String?));
+      final initial = await messaging.getInitialMessage();
+      route(initial?.data['action'] as String?);
       foreground = fcm.FirebaseMessaging.onMessage.listen((m) {
-        if (controller.notificationSettings.enabled && m.notification != null) {
+        if (controller.notificationSettings.enabled &&
+            !controller.notificationSettings.quiet(DateTime.now()) &&
+            m.notification != null) {
           local.show((m.messageId ?? 'important').hashCode,
-              m.notification!.title, m.notification!.body, details);
+              m.notification!.title, m.notification!.body, details,
+              payload: m.data['action'] as String?);
         }
       });
       sync();
@@ -162,16 +147,42 @@ class Reminders with WidgetsBindingObserver {
       await prefs.remove('enableFirstAccount');
       if (!controller.notificationSettings.enabled) {
         await controller.saveNotificationSettings(
-            const NotificationSettings(enabled: true));
+            controller.notificationSettings.withChanges({'enabled': true}));
         return;
       }
     }
     final active =
         uid != null && granted && controller.notificationSettings.enabled;
+    final now = DateTime.now();
+    final settings = controller.notificationSettings;
+    final records = controller.suggestionData.notifications;
     final plan = active
-        ? planReminders(DateTime.now(), controller.tasks, controller.events,
-            controller.outfits)
+        ? [
+            for (final n in records)
+              if (!n.dismissed &&
+                  n.createdAt.isAfter(now) &&
+                  (n.id.startsWith('scheduled/') || n.id.startsWith('smart/')))
+                Reminder(n.id, n.title, n.message, n.createdAt,
+                    action: n.action)
+          ]
         : <Reminder>[];
+    final done = records.where((n) => n.id.startsWith('done/')).firstOrNull;
+    if (active &&
+        done != null &&
+        settings.tasks &&
+        !settings.quiet(now) &&
+        !done.dismissed &&
+        lastDone != done.id &&
+        now.difference(done.createdAt).inSeconds < 30) {
+      lastDone = done.id;
+      final key = 'lastDone.$uid';
+      if (prefs.getString(key) != done.id) {
+        await prefs.setString(key, done.id);
+        await local.show(Reminder(done.id, done.title, done.message, now).id,
+            done.title, done.message, details,
+            payload: 'tasks');
+      }
+    }
     final upcoming = {for (final r in plan.take(60)) r.id: r};
     if (!active || (owner != null && owner != uid)) {
       await local.cancelAll();
@@ -242,5 +253,130 @@ class Reminders with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     refresh?.cancel();
     foreground?.cancel();
+    openedPush?.cancel();
   }
+}
+
+class SuggestionCoordinator with WidgetsBindingObserver {
+  SuggestionCoordinator(this.controller);
+  final AppController controller;
+  Timer? _timer, _debounce;
+  bool _busy = false, _closed = false;
+  DateTime? _weatherAttempt;
+  String? _owner;
+  void start() {
+    WidgetsBinding.instance.addObserver(this);
+    controller.addListener(changed);
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
+    changed();
+  }
+
+  void changed() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), refresh);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) changed();
+  }
+
+  Future<void> refresh() async {
+    final uid = controller.authenticatedUser?.id;
+    if (uid == null ||
+        _busy ||
+        _closed ||
+        !controller.notificationSettings.enabled) {
+      return;
+    }
+    if (uid != _owner) {
+      _owner = uid;
+      _weatherAttempt = null;
+    }
+    bool valid() =>
+        !_closed &&
+        uid == controller.authenticatedUser?.id &&
+        controller.notificationSettings.enabled;
+    _busy = true;
+    try {
+      await controller.ready;
+      if (!valid()) return;
+      await controller.refreshPlan();
+      if (!valid()) return;
+      final p = controller.notificationSettings;
+      if (!p.smart) return;
+      if (p.weather &&
+          controller.weather == null &&
+          (_weatherAttempt == null ||
+              DateTime.now().difference(_weatherAttempt!) >
+                  const Duration(hours: 2))) {
+        _weatherAttempt = DateTime.now();
+        try {
+          final permission = await Geolocator.checkPermission();
+          if (permission == LocationPermission.always ||
+              permission == LocationPermission.whileInUse) {
+            final weather = await currentWeather();
+            if (valid() && controller.notificationSettings.weather) {
+              controller.cacheWeather(weather);
+            }
+          }
+        } catch (_) {
+          /* Skip weather suggestions when offline or permission changes. */
+        }
+      }
+      if (!valid()) return;
+      final snapshot = controller.suggestionData;
+      final candidate = suggest(snapshot, DateTime.now(), controller.weather);
+      if (candidate == null) return;
+      var message = candidate.message;
+      if (p.ai) {
+        try {
+          final answer = await GeminiAssistantService(
+              weather: () =>
+                  controller.weather).ask(
+              message:
+                  'Write one concise lifestyle notification under 200 characters for this opportunity: ${candidate.message}. Respect my saved preferences. Use only facts available, do not claim actions or invent weather, clothing or events. No markdown.');
+          if (answer.length <= 220) message = answer;
+        } catch (_) {
+          /* The original schedule-based recommendation is independently useful. */
+        }
+      }
+      if (!valid() || !identical(snapshot, controller.suggestionData)) return;
+      final earliest = DateTime.now().add(const Duration(seconds: 15));
+      await controller.addNotification(LifeNotification(
+          id: candidate.id,
+          title: candidate.title,
+          message: message,
+          type: candidate.type,
+          action: candidate.action,
+          createdAt: awake(
+              candidate.createdAt.isBefore(earliest)
+                  ? earliest
+                  : candidate.createdAt,
+              p)));
+    } catch (_) {
+      if (valid()) {
+        Reminders.status.value = 'Unable to refresh reminders. Will retry.';
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void dispose() {
+    _closed = true;
+    _timer?.cancel();
+    _debounce?.cancel();
+    controller.removeListener(changed);
+    WidgetsBinding.instance.removeObserver(this);
+  }
+}
+
+Future<WeatherSnapshot> currentWeather() async {
+  const service = WeatherService();
+  final position =
+      await service.getCurrentPosition().timeout(const Duration(seconds: 15));
+  return service
+      .getWeather(latitude: position.latitude, longitude: position.longitude)
+      .timeout(const Duration(seconds: 12));
 }

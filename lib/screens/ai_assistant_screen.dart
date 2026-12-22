@@ -1,3 +1,5 @@
+import '../theme/lifesync_theme.dart';
+import '../theme/interactive.dart';
 import '../widgets/life_sync_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -25,8 +27,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   final _controller = TextEditingController();
   final _messages = <String>[];
   String? _error;
-  late final AiAssistantService _assistant =
-      widget.assistant ?? GeminiAssistantService();
+  late final AiAssistantService _assistant = widget.assistant ??
+      GeminiAssistantService(weather: () => widget.controller.weather);
   bool _sending = false;
 
   @override
@@ -119,7 +121,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                         Padding(
                                             padding: const EdgeInsets.only(
                                                 bottom: 10),
-                                            child: Card(
+                                            child: LifeCard(
                                                 child: ListTile(
                                                     leading: Icon(idea.$1,
                                                         color: primary),
@@ -137,7 +139,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                                                         .$3
                                                                         .length))))),
                                       const Text(
-                                          'Gemini uses recent chat and summaries of tasks, wardrobe, trips and belongings. Chat clears when you sign out.',
+                                          'AI providers use recent chat and summaries of tasks, wardrobe, trips and belongings. Chat clears when you sign out.',
                                           style: TextStyle(
                                               fontSize: 12, height: 1.5)),
                                     ])
@@ -164,19 +166,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                                         opacity: value,
                                                         child: child),
                                                 child: Container(
-                                                    margin:
-                                                        const EdgeInsets.only(
-                                                            bottom: 12),
+                                                    margin: const EdgeInsets.only(
+                                                        bottom: 12),
                                                     padding:
                                                         const EdgeInsets.all(
                                                             16),
                                                     decoration: BoxDecoration(
                                                         color: mine
                                                             ? primary
-                                                            : Colors.white,
+                                                            : context
+                                                                .tones.surface,
                                                         borderRadius:
                                                             BorderRadius.circular(20)),
-                                                    child: SelectableText(_messages[index], style: TextStyle(height: 1.55, color: mine ? Colors.white : Colors.black87))))));
+                                                    child: SelectableText(_messages[index], style: TextStyle(height: 1.55, color: mine ? context.tones.onPrimary : context.tones.onSurface))))));
                                   })),
                       if (_error != null)
                         ListTile(

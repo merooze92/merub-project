@@ -1,3 +1,4 @@
+import '../theme/interactive.dart';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -314,7 +315,7 @@ class _FinanceSettingsState extends State<FinanceSettings> {
                       if (rows.isEmpty)
                         const ListTile(title: Text('No changes recorded yet.')),
                       for (final row in rows)
-                        Card(
+                        LifeCard(
                             margin: const EdgeInsets.only(top: 10),
                             child: ExpansionTile(
                                 title: Text(row['next']?['title'] ??
@@ -396,7 +397,7 @@ class _FinanceSettingsState extends State<FinanceSettings> {
                           icon: Icons.shield_outlined),
                       if (busy) const LinearProgressIndicator(),
                       if (feedback != null)
-                        Card(
+                        LifeCard(
                             child: ListTile(
                                 title: Text(feedback!),
                                 trailing: IconButton(
@@ -404,7 +405,7 @@ class _FinanceSettingsState extends State<FinanceSettings> {
                                         setState(() => feedback = null),
                                     icon: const Icon(Icons.close)))),
                       const SizedBox(height: 16),
-                      Card(
+                      LifeCard(
                           child: Column(children: [
                         SwitchListTile(
                             title: const Text('Automatic posting'),
@@ -460,7 +461,7 @@ class _FinanceSettingsState extends State<FinanceSettings> {
                             onTap: busy ? null : () => run(csv))
                       ])),
                       const SizedBox(height: 16),
-                      Card(
+                      LifeCard(
                           child: Column(children: [
                         ListTile(
                             leading: const Icon(Icons.mail_outline),
@@ -492,7 +493,7 @@ class _FinanceSettingsState extends State<FinanceSettings> {
                       if (Reminders.supported)
                         ValueListenableBuilder(
                             valueListenable: Reminders.status,
-                            builder: (_, status, __) => Card(
+                            builder: (_, status, __) => LifeCard(
                                 child: ListTile(
                                     leading:
                                         const Icon(Icons.notifications_none),

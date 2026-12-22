@@ -1,3 +1,5 @@
+import '../theme/lifesync_theme.dart';
+import '../theme/interactive.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -18,11 +20,10 @@ class TaskScreen extends StatefulWidget {
   final AuthRequiredPrompt authAccess;
 
   @override
-  State<TaskScreen> createState() => _TaskScreenState();
+  State<TaskScreen> createState() => TaskScreenState();
 }
 
-class _TaskScreenState extends State<TaskScreen> {
-  static const Color primaryGreen = Color(0xFF1B4332);
+class TaskScreenState extends State<TaskScreen> {
   static final _exampleTasks = <LifeTask>[
     LifeTask(
       id: 'example-1',
@@ -103,6 +104,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
   }
 
+  Future<void> createTask() => _showTaskDialog();
   Future<void> _showTaskDialog({LifeTask? existing}) async {
     final canEdit = await widget.authAccess.requireAuthentication(
       context,
@@ -425,7 +427,8 @@ class _TaskScreenState extends State<TaskScreen> {
                       child: FilterChip(
                         label: Text(filter),
                         selected: selected,
-                        selectedColor: primaryGreen.withValues(alpha: 0.15),
+                        selectedColor:
+                            context.tones.primary.withValues(alpha: 0.15),
                         onSelected: (_) =>
                             setState(() => _selectedFilter = filter),
                       ),
@@ -471,14 +474,14 @@ class _TaskScreenState extends State<TaskScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.assignment_turned_in_outlined,
-                size: 64, color: Colors.grey.shade400),
+                size: 64, color: context.tones.onSurfaceVariant),
             const SizedBox(height: 12),
             Text(
               hasTasks ? 'No matching tasks' : 'No tasks yet',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey.shade700,
+                color: context.tones.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 4),
@@ -487,7 +490,8 @@ class _TaskScreenState extends State<TaskScreen> {
                   ? 'Try another search or filter.'
                   : 'Add a task to start organizing your day.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+              style: TextStyle(
+                  fontSize: 12, color: context.tones.onSurfaceVariant),
             ),
             if (!hasTasks) ...[
               const SizedBox(height: 12),
@@ -511,11 +515,11 @@ class _TaskScreenState extends State<TaskScreen> {
 
   Widget _taskCard(LifeTask task) {
     final priorityColor = switch (task.priority) {
-      'High' => Colors.red,
-      'Low' => Colors.green,
+      'High' => context.tones.error,
+      'Low' => context.tones.primary,
       _ => Colors.orange,
     };
-    return Card(
+    return LifeCard(
       margin: const EdgeInsets.symmetric(vertical: 6),
       child: InkWell(
         onTap: () {
@@ -533,7 +537,7 @@ class _TaskScreenState extends State<TaskScreen> {
             children: [
               Checkbox(
                 value: task.isCompleted,
-                activeColor: primaryGreen,
+                activeColor: context.tones.primary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(6),
                 ),
@@ -556,7 +560,9 @@ class _TaskScreenState extends State<TaskScreen> {
                             decoration: task.isCompleted
                                 ? TextDecoration.lineThrough
                                 : null,
-                            color: task.isCompleted ? Colors.grey : null,
+                            color: task.isCompleted
+                                ? context.tones.onSurfaceVariant
+                                : null,
                           ),
                         ),
                       ),
@@ -567,7 +573,7 @@ class _TaskScreenState extends State<TaskScreen> {
                         task.description,
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade700,
+                          color: context.tones.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -577,13 +583,13 @@ class _TaskScreenState extends State<TaskScreen> {
                       spacing: 8,
                       runSpacing: 4,
                       children: [
-                        _tag(task.category, primaryGreen),
+                        _tag(task.category, context.tones.primary),
                         _tag(task.priority, priorityColor),
                         Text(
                           DateFormat('MMM d, yyyy • h:mm a').format(task.dueAt),
                           style: TextStyle(
                             fontSize: 11,
-                            color: Colors.grey.shade600,
+                            color: context.tones.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -650,7 +656,7 @@ class TaskDetailScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Task Details')),
       body: Padding(
         padding: const EdgeInsets.all(16),
-        child: Card(
+        child: LifeCard(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(

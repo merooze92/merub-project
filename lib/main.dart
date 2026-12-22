@@ -1,3 +1,5 @@
+import 'widgets/welcome_cloud.dart';
+import 'theme/interactive.dart';
 import 'services/finance_service.dart';
 import 'screens/finance_settings.dart';
 import 'services/reminders.dart';
@@ -71,39 +73,44 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'LifeSync',
-      debugShowCheckedModeBanner: false,
-      theme: LifeSyncTheme.light,
-      home: FutureBuilder<AppController>(
-        future: _controllerFuture,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _StartupErrorScreen(
-              error: snapshot.error!,
-              onRetry: () {
-                setState(() {
-                  _controllerFuture = _loadController();
-                });
-              },
-            );
-          }
+    return Appearance(
+        builder: (mode) => MaterialApp(
+              title: 'LifeSync',
+              debugShowCheckedModeBanner: false,
+              theme: LifeSyncTheme.light,
+              darkTheme: LifeSyncTheme.dark,
+              themeMode: mode,
+              themeAnimationDuration: motion,
+              builder: (_, child) => LifeBackdrop(child: child!),
+              home: FutureBuilder<AppController>(
+                future: _controllerFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return _StartupErrorScreen(
+                      error: snapshot.error!,
+                      onRetry: () {
+                        setState(() {
+                          _controllerFuture = _loadController();
+                        });
+                      },
+                    );
+                  }
 
-          if (!snapshot.hasData) {
-            return const Scaffold(
-              body: Center(
-                child: CircularProgressIndicator(),
+                  if (!snapshot.hasData) {
+                    return const Scaffold(
+                      body: Center(
+                        child: CircularProgressIndicator(),
+                      ),
+                    );
+                  }
+
+                  return _AuthGate(
+                    controller: snapshot.data!,
+                    authService: _authService,
+                  );
+                },
               ),
-            );
-          }
-
-          return _AuthGate(
-            controller: snapshot.data!,
-            authService: _authService,
-          );
-        },
-      ),
-    );
+            ));
   }
 }
 
@@ -126,6 +133,7 @@ class _AuthGateState extends State<_AuthGate> {
   late final AuthRequiredPrompt _authAccess;
 
   Reminders? _reminders;
+  SuggestionCoordinator? _suggestions;
   Object? _authError;
   bool _hasAuthState = false;
 
@@ -139,6 +147,9 @@ class _AuthGateState extends State<_AuthGate> {
     );
 
     _listenForAuthChanges();
+    if (Firebase.apps.isNotEmpty) {
+      (_suggestions = SuggestionCoordinator(widget.controller)).start();
+    }
     if (Reminders.supported && Firebase.apps.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) (_reminders = Reminders(widget.controller)).start(context);
@@ -195,6 +206,7 @@ class _AuthGateState extends State<_AuthGate> {
 
   @override
   void dispose() {
+    _suggestions?.dispose();
     _reminders?.dispose();
     widget.controller.dispose();
     unawaited(_authSubscription?.cancel());
@@ -294,10 +306,36 @@ class _AppShellState extends State<_AppShell> {
     ),
   ];
 
+  final _taskKey = GlobalKey<TaskScreenState>();
+  void _routeReminder() {
+    final action = Reminders.opened.value;
+    if (!mounted || action == null || !widget.controller.isAuthenticated) {
+      return;
+    }
+    Reminders.opened.value = null;
+    if (action == 'create') {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _taskKey.currentState?.createTask());
+    }
+    _selectTab(action == 'travel'
+        ? 5
+        : action == 'wardrobe' || action.startsWith('style:')
+            ? 2
+            : action == 'finance'
+                ? 3
+                : 1);
+  }
+
   late final List<Widget> _screens = [
     DashboardScreen(
       controller: widget.controller,
       onOpenTasks: () => _selectTab(1),
+      onCreateTask: () {
+        _selectTab(1);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _taskKey.currentState?.createTask();
+        });
+      },
       onOpenWardrobe: () => _selectTab(2),
       onOpenBudget: () => _selectTab(3),
       onOpenLostFound: () => _selectTab(4),
@@ -305,6 +343,7 @@ class _AppShellState extends State<_AppShell> {
       onOpenProfile: () => _selectTab(7),
     ),
     TaskScreen(
+      key: _taskKey,
       controller: widget.controller,
       authAccess: widget.authAccess,
     ),
@@ -349,6 +388,10 @@ class _AppShellState extends State<_AppShell> {
   @override
   void initState() {
     super.initState();
+    Reminders.opened.addListener(_routeReminder);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _routeReminder();
+    });
     if (_android) {
       financeChannel.setMethodCallHandler((_) async {
         await _sharedAlert();
@@ -377,6 +420,7 @@ class _AppShellState extends State<_AppShell> {
 
   @override
   void dispose() {
+    Reminders.opened.removeListener(_routeReminder);
     if (_android) financeChannel.setMethodCallHandler(null);
     super.dispose();
   }
@@ -387,6 +431,30 @@ class _AppShellState extends State<_AppShell> {
     });
   }
 
+  bool _welcomeDismissed = false;
+
+  Widget _content(BuildContext context) {
+    return Stack(fit: StackFit.expand, children: [
+      PageStack(index: _selectedIndex, children: _screens),
+      if (!_welcomeDismissed &&
+          widget.controller.isAuthenticated &&
+          MediaQuery.viewInsetsOf(context).bottom == 0)
+        Positioned(
+            left: 12,
+            bottom: _selectedIndex == 6 ? 126 : 14,
+            child: SafeArea(
+                top: false,
+                right: false,
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (_, __) => WelcomeCloud(
+                    name: widget.controller.userDisplayName,
+                    onDismiss: () => setState(() => _welcomeDismissed = true),
+                  ),
+                ))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -394,10 +462,7 @@ class _AppShellState extends State<_AppShell> {
         final wideLayout = constraints.maxWidth >= 980;
         if (!wideLayout) {
           return Scaffold(
-            body: IndexedStack(
-              index: _selectedIndex,
-              children: _screens,
-            ),
+            body: _content(context),
             bottomNavigationBar: NavigationBar(
               selectedIndex: _selectedIndex,
               labelBehavior:
@@ -417,6 +482,7 @@ class _AppShellState extends State<_AppShell> {
                 onDestinationSelected: _selectTab,
                 labelType: NavigationRailLabelType.all,
                 groupAlignment: -0.82,
+                trailing: const AppearanceMenu(),
                 leading: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 24, 12, 28),
                   child: Column(
@@ -425,7 +491,7 @@ class _AppShellState extends State<_AppShell> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: LifeSyncPalette.forest,
+                          color: const Color(0xff08786f),
                           borderRadius: BorderRadius.circular(15),
                         ),
                         child: const Icon(
@@ -437,7 +503,7 @@ class _AppShellState extends State<_AppShell> {
                       Text(
                         'LIFESYNC',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: LifeSyncPalette.forest,
+                              color: context.tones.primary,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 1.1,
                             ),
@@ -457,10 +523,7 @@ class _AppShellState extends State<_AppShell> {
               ),
               const VerticalDivider(width: 1),
               Expanded(
-                child: IndexedStack(
-                  index: _selectedIndex,
-                  children: _screens,
-                ),
+                child: _content(context),
               ),
             ],
           ),

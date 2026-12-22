@@ -1,3 +1,4 @@
+import '../theme/interactive.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../models/life_sync_models.dart';
@@ -23,7 +24,7 @@ class _OutfitScreenState extends State<OutfitScreen> {
   Widget photo(ClothingItem item, double size) => ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: ColoredBox(
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           child: SizedBox(
               width: size,
               height: size,
@@ -41,7 +42,7 @@ class _OutfitScreenState extends State<OutfitScreen> {
     final color = Color(int.parse('FF${p["color"].substring(1)}', radix: 16));
     return Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: Card(
+        child: LifeCard(
             child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Row(children: [

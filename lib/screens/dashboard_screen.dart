@@ -1,3 +1,8 @@
+import 'dart:ui' show ImageFilter;
+import '../theme/interactive.dart';
+import 'outfit_screen.dart';
+import 'notification_settings.dart';
+import '../services/ai_assistant_service.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,6 +19,7 @@ import '../widgets/life_sync_ui.dart';
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
     required this.controller,
+    this.onCreateTask,
     required this.onOpenTasks,
     required this.onOpenWardrobe,
     required this.onOpenBudget,
@@ -31,96 +37,251 @@ class DashboardScreen extends StatelessWidget {
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenTravel;
 
+  final VoidCallback? onCreateTask;
+
   void _showReminders(BuildContext context) {
+    String filter = 'All';
     showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
-        builder: (context) => SafeArea(
+        builder: (sheet) => SafeArea(
             child: FractionallySizedBox(
-                heightFactor: .8,
-                child: AnimatedBuilder(
-                    animation: controller,
-                    builder: (context, _) {
-                      final now = DateTime.now();
-                      final overdue = controller.tasks.where(
-                          (t) => !t.isCompleted && t.dueAt.isBefore(now));
-                      final plan = planReminders(now, controller.tasks,
-                          controller.events, controller.outfits);
-                      final unread =
-                          controller.notifications.where((n) => !n.isRead);
-                      return ListView(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          children: [
-                            StudioHeader(
-                                'Reminders',
-                                controller.notificationSettings.enabled
-                                    ? 'Your upcoming schedule and overdue tasks.'
-                                    : 'Device reminders are off. You can still review your schedule here.',
-                                icon: Icons.notifications_none_rounded),
-                            TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  onOpenProfile();
-                                },
-                                icon: const Icon(Icons.tune),
-                                label: const Text('Notification settings')),
-                            for (final n in unread)
-                              ListTile(
-                                  title: Text(n.title),
-                                  subtitle: Text(n.message),
-                                  trailing: IconButton(
-                                      tooltip: 'Mark read',
-                                      icon: const Icon(Icons.done),
-                                      onPressed: () async {
-                                        try {
-                                          await controller
-                                              .markNotificationRead(n.id);
-                                        } catch (_) {
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(const SnackBar(
-                                                    content: Text(
-                                                        'Could not update this reminder.')));
-                                          }
-                                        }
-                                      })),
-                            for (final t in overdue)
-                              ListTile(
-                                  leading: Icon(Icons.schedule,
-                                      color:
-                                          Theme.of(context).colorScheme.error),
-                                  title: Text(t.title),
-                                  subtitle: Text(
-                                      'Overdue · ${DateFormat.MMMd().add_jm().format(t.dueAt)}'),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    onOpenTasks();
-                                  }),
-                            if (overdue.isEmpty &&
-                                plan.isEmpty &&
-                                unread.isEmpty)
-                              const Padding(
-                                  padding: EdgeInsets.all(22),
-                                  child: Text(
-                                      'All caught up. Add a deadline or plan an outfit to see it here.',
-                                      textAlign: TextAlign.center)),
-                            for (final r in plan
-                                .where((r) => !r.key.startsWith('late/')))
-                              ListTile(
-                                  leading: const Icon(
-                                      Icons.event_available_outlined),
-                                  title: Text(r.body),
-                                  subtitle: Text(
-                                      '${r.title} · ${DateFormat.MMMd().add_jm().format(r.time)}'),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    r.key.startsWith('look/')
-                                        ? onOpenWardrobe()
-                                        : onOpenTasks();
-                                  })
-                          ]);
-                    }))));
+                heightFactor: .86,
+                child: StatefulBuilder(
+                    builder: (sheet, update) => AnimatedBuilder(
+                        animation: controller,
+                        builder: (sheet, _) {
+                          final now = DateTime.now();
+                          final pending = controller.tasks.where(
+                              (t) => !t.isCompleted && t.dueAt.isBefore(now));
+                          final upcoming = planReminders(now, controller.tasks,
+                              controller.events, controller.outfits,
+                              settings: controller.notificationSettings);
+                          final records = controller.notifications
+                              .where((n) =>
+                                  filter == 'All' ||
+                                  filter == 'Unread' && !n.isRead ||
+                                  filter == 'Tasks' && n.type == 'Task' ||
+                                  filter == 'Lifestyle' &&
+                                      n.id.startsWith('smart/') ||
+                                  filter == 'Finance' && n.type == 'Finance')
+                              .toList()
+                            ..sort(
+                                (a, b) => b.createdAt.compareTo(a.createdAt));
+                          Future<void> change(LifeNotification n,
+                              {bool? read, bool? dismiss}) async {
+                            try {
+                              await controller.changeNotification(n.id,
+                                  read: read, dismissed: dismiss);
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content: Text(
+                                            'Could not update this reminder.')));
+                              }
+                            }
+                          }
+
+                          void go(String action) {
+                            Navigator.pop(sheet);
+                            if (action.startsWith('style:')) {
+                              final item = controller.clothing
+                                  .where((c) => c.id == action.substring(6))
+                                  .firstOrNull;
+                              if (item != null) {
+                                Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) => OutfitScreen(
+                                            item, controller.clothing, false,
+                                            service: GeminiAssistantService(
+                                                weather: () =>
+                                                    controller.weather))));
+                              } else {
+                                onOpenWardrobe();
+                              }
+                            } else if (action == 'wardrobe') {
+                              onOpenWardrobe();
+                            } else if (action == 'travel') {
+                              onOpenTravel();
+                            } else if (action == 'finance') {
+                              onOpenBudget();
+                            } else if (action == 'create') {
+                              (onCreateTask ?? onOpenTasks)();
+                            } else {
+                              onOpenTasks();
+                            }
+                          }
+
+                          Widget card(LifeNotification n) {
+                            final smart = n.id.startsWith('smart/');
+                            final action =
+                                n.type == 'Finance' ? 'finance' : n.action;
+                            final label = action.startsWith('style:')
+                                ? 'Try This Outfit'
+                                : switch (action) {
+                                    'wardrobe' => 'View Wardrobe',
+                                    'travel' => 'Plan a Trip',
+                                    'finance' => 'View finances',
+                                    'create' => 'Create a Task',
+                                    _ => 'View Schedule'
+                                  };
+                            return FadeSlideIn(
+                                key: ValueKey(n.id),
+                                child: LifeCard(
+                                    color: smart
+                                        ? context.tones.primaryContainer
+                                        : context.tones.surface,
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(children: [
+                                                Badge(
+                                                    isLabelVisible: !n.isRead,
+                                                    child: Icon(
+                                                        smart
+                                                            ? Icons.auto_awesome
+                                                            : Icons
+                                                                .event_available_outlined,
+                                                        color: context
+                                                            .tones.primary)),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                    child: Text(
+                                                        '${n.type} · ${DateFormat.MMMd().add_jm().format(n.createdAt)}',
+                                                        style: Theme.of(sheet)
+                                                            .textTheme
+                                                            .bodySmall)),
+                                                if (!n.isRead ||
+                                                    n.type != 'Finance')
+                                                  IconButton(
+                                                      tooltip: n.isRead
+                                                          ? 'Mark unread'
+                                                          : 'Mark read',
+                                                      onPressed: () => change(n,
+                                                          read: !n.isRead),
+                                                      icon: Icon(n.isRead
+                                                          ? Icons
+                                                              .mark_email_unread_outlined
+                                                          : Icons.done)),
+                                                if (n.type != 'Finance')
+                                                  IconButton(
+                                                      tooltip: 'Dismiss',
+                                                      onPressed: () => change(n,
+                                                          dismiss: true),
+                                                      icon: const Icon(
+                                                          Icons.close))
+                                              ]),
+                                              Text(n.title,
+                                                  style: Theme.of(sheet)
+                                                      .textTheme
+                                                      .titleMedium),
+                                              const SizedBox(height: 6),
+                                              Text(n.message),
+                                              if (action.startsWith('style:'))
+                                                const Text(
+                                                    'Uses AI to match wardrobe photos.',
+                                                    style: TextStyle(
+                                                        fontSize: 12)),
+                                              TextButton.icon(
+                                                  onPressed: () {
+                                                    if (!n.isRead) {
+                                                      change(n, read: true);
+                                                    }
+                                                    go(action);
+                                                  },
+                                                  icon: const Icon(
+                                                      Icons.arrow_forward,
+                                                      size: 16),
+                                                  label: Text(label))
+                                            ]))));
+                          }
+
+                          return ListView(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              children: [
+                                StudioHeader(
+                                    'Reminders',
+                                    controller.notificationSettings.enabled
+                                        ? 'Your schedule, outfit ideas and updates.'
+                                        : 'Reminders are off. Review your history or turn them on in settings.',
+                                    icon: Icons.notifications_none),
+                                TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.pop(sheet);
+                                      Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                              builder: (_) =>
+                                                  ReminderPreferences(
+                                                      controller)));
+                                    },
+                                    icon: const Icon(Icons.tune),
+                                    label: const Text('Notification settings')),
+                                SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(children: [
+                                      for (final value in [
+                                        'All',
+                                        'Unread',
+                                        'Tasks',
+                                        'Lifestyle',
+                                        'Finance',
+                                        'Upcoming'
+                                      ])
+                                        Padding(
+                                            padding:
+                                                const EdgeInsets.only(right: 6),
+                                            child: ChoiceChip(
+                                                label: Text(value),
+                                                selected: value == filter,
+                                                showCheckmark: false,
+                                                onSelected: (_) => update(
+                                                    () => filter = value)))
+                                    ])),
+                                const SizedBox(height: 12),
+                                if (filter != 'Upcoming') ...[
+                                  if (records.isEmpty)
+                                    const Padding(
+                                        padding: EdgeInsets.all(20),
+                                        child: Text('No updates here yet.',
+                                            textAlign: TextAlign.center)),
+                                  for (final n in records) card(n)
+                                ],
+                                if (filter == 'Upcoming' ||
+                                    filter == 'All') ...[
+                                  Text('Schedule',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge),
+                                  if (pending.isEmpty && upcoming.isEmpty)
+                                    const ListTile(
+                                        title: Text('No scheduled reminders.')),
+                                  for (final t in pending)
+                                    ListTile(
+                                        leading: const Icon(Icons.schedule),
+                                        title: Text(t.title),
+                                        subtitle: Text(
+                                            'Overdue · ${DateFormat.MMMd().add_jm().format(t.dueAt)}'),
+                                        onTap: () => go('tasks')),
+                                  for (final r in upcoming)
+                                    ListTile(
+                                        leading:
+                                            const Icon(Icons.event_outlined),
+                                        title: Text(r.body),
+                                        subtitle: Text(
+                                            '${r.title} · ${DateFormat.MMMd().add_jm().format(r.time)}'),
+                                        onTap: () => go(r.action))
+                                ]
+                              ]);
+                        })))));
   }
 
   @override
@@ -168,7 +329,7 @@ class DashboardScreen extends StatelessWidget {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: LifeSyncPalette.forest,
+                    color: const Color(0xff08786f),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(Icons.auto_awesome,
@@ -180,6 +341,8 @@ class DashboardScreen extends StatelessWidget {
               ],
             ),
             actions: [
+              if (MediaQuery.sizeOf(context).width < 980)
+                const AppearanceMenu(),
               if (controller.isAuthenticated)
                 IconButton(
                     tooltip: 'Reminder center',
@@ -189,18 +352,24 @@ class DashboardScreen extends StatelessWidget {
                             pending.any((t) => t.dueAt.isBefore(now)) ||
                                 controller.notifications.any((n) => !n.isRead),
                         child: const Icon(Icons.notifications_none_rounded))),
-              TextButton.icon(
-                onPressed: onOpenProfile,
-                icon: const Icon(Icons.account_circle_outlined),
-                label: ConstrainedBox(
-                    constraints: BoxConstraints(
-                        maxWidth: MediaQuery.sizeOf(context).width * .28),
-                    child: Text(
-                        controller.isAuthenticated
-                            ? controller.userDisplayName ?? 'Profile'
-                            : 'Guest',
-                        overflow: TextOverflow.ellipsis)),
-              ),
+              if (MediaQuery.sizeOf(context).width < 460)
+                IconButton(
+                    tooltip: 'Profile',
+                    onPressed: onOpenProfile,
+                    icon: const Icon(Icons.account_circle_outlined))
+              else
+                TextButton.icon(
+                  onPressed: onOpenProfile,
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * .28),
+                      child: Text(
+                          controller.isAuthenticated
+                              ? controller.userDisplayName ?? 'Profile'
+                              : 'Guest',
+                          overflow: TextOverflow.ellipsis)),
+                ),
               const SizedBox(width: 10),
             ],
           ),
@@ -230,11 +399,12 @@ class DashboardScreen extends StatelessWidget {
                             title: name == null ? greeting : '$greeting, $name',
                             date: DateFormat('EEEE, MMMM d').format(now),
                             pending: pending.length,
+                            total: controller.tasks.length,
                             balance: formatRupees(controller.financialBalance),
                           ),
                         ),
                         const SizedBox(height: 18),
-                        const _DashboardWeather(),
+                        _DashboardWeather(controller),
                         const SizedBox(height: 28),
                         const SectionHeading(
                           eyebrow: 'Your personal overview',
@@ -331,34 +501,18 @@ class _WelcomeBanner extends StatelessWidget {
     required this.title,
     required this.date,
     required this.pending,
+    required this.total,
     required this.balance,
   });
 
   final String title;
   final String date;
-  final int pending;
+  final int pending, total;
   final String balance;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(26),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [LifeSyncPalette.forest, LifeSyncPalette.forestLight],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: LifeSyncPalette.forest.withValues(alpha: 0.18),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return GradientPanel(
       child: LayoutBuilder(
         builder: (context, constraints) {
           final stats = Wrap(
@@ -368,6 +522,7 @@ class _WelcomeBanner extends StatelessWidget {
               _HeroStat(
                 icon: Icons.check_circle_outline,
                 label: 'To do',
+                completion: total == 0 ? null : (total - pending) / total,
                 value: '$pending',
               ),
               _HeroStat(
@@ -390,7 +545,7 @@ class _WelcomeBanner extends StatelessWidget {
                   children: [
                     Expanded(child: _headline(context)),
                     const SizedBox(width: 20),
-                    stats,
+                    Flexible(child: stats),
                   ],
                 );
         },
@@ -432,6 +587,7 @@ class _WelcomeBanner extends StatelessWidget {
 
 class _HeroStat extends StatelessWidget {
   const _HeroStat({
+    this.completion,
     required this.icon,
     required this.label,
     required this.value,
@@ -440,38 +596,65 @@ class _HeroStat extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
+  final double? completion;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 118),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
+    return ClipRRect(
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 17, color: const Color(0xFFE7D5A9)),
-          const SizedBox(height: 10),
-          Text(value,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700)),
-          Text(label,
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.7), fontSize: 11)),
-        ],
-      ),
-    );
+        child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 118),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (completion == null)
+                    Icon(icon, size: 24, color: const Color(0xffa7f3e8))
+                  else
+                    SizedBox.square(
+                        dimension: 24,
+                        child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: completion!),
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 550),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, value, __) =>
+                                CircularProgressIndicator(
+                                    value: value,
+                                    semanticsLabel: 'Tasks completed',
+                                    semanticsValue:
+                                        '${(completion! * 100).round()}%',
+                                    color: const Color(0xff40e0d0),
+                                    backgroundColor: Colors.white24,
+                                    strokeWidth: 3,
+                                    strokeCap: StrokeCap.round))),
+                  const SizedBox(height: 10),
+                  Text(value,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700)),
+                  Text(label,
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 11)),
+                ],
+              ),
+            )));
   }
 }
 
 class _DashboardWeather extends StatefulWidget {
-  const _DashboardWeather();
+  const _DashboardWeather(this.controller);
+  final AppController controller;
 
   @override
   State<_DashboardWeather> createState() => _DashboardWeatherState();
@@ -506,6 +689,7 @@ class _DashboardWeatherState extends State<_DashboardWeather> {
             '${position.latitude.toStringAsFixed(2)}, ${position.longitude.toStringAsFixed(2)}';
       }
       if (!mounted) return;
+      widget.controller.cacheWeather(weather);
       setState(() {
         _weather = weather;
         _location = location;
@@ -522,7 +706,7 @@ class _DashboardWeatherState extends State<_DashboardWeather> {
   Widget build(BuildContext context) {
     final weather = _weather;
     final colorScheme = Theme.of(context).colorScheme;
-    return Card(
+    return LifeCard(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: weather == null
@@ -622,8 +806,8 @@ class _DashboardWeatherState extends State<_DashboardWeather> {
   Widget _weatherIcon(IconData icon, Color color) => Container(
         width: 52,
         height: 52,
-        decoration: const BoxDecoration(
-          color: LifeSyncPalette.paleGold,
+        decoration: BoxDecoration(
+          color: context.tones.tertiaryContainer,
           shape: BoxShape.circle,
         ),
         child: Icon(icon, color: color, size: 25),
@@ -672,15 +856,15 @@ class _TasksCard extends StatelessWidget {
                   ? Icons.check_circle
                   : Icons.radio_button_unchecked,
               color: task.priority == 'High'
-                  ? const Color(0xFFB35447)
-                  : LifeSyncPalette.forestLight,
+                  ? context.tones.error
+                  : context.tones.secondary,
               title: task.title,
               subtitle:
                   '${task.category}  ·  ${DateFormat('EEE, h:mm a').format(task.dueAt)}',
               trailing: overdue
-                  ? const StatusPill(
+                  ? StatusPill(
                       label: 'Overdue',
-                      color: Color(0xFFB35447),
+                      color: context.tones.error,
                     )
                   : null,
             );
@@ -688,7 +872,7 @@ class _TasksCard extends StatelessWidget {
           ...events.take(2).map(
                 (event) => _PreviewRow(
                   icon: Icons.event_outlined,
-                  color: LifeSyncPalette.gold,
+                  color: context.tones.tertiary,
                   title: event.title,
                   subtitle:
                       '${event.location.isEmpty ? event.category : event.location}  ·  ${DateFormat('EEE, h:mm a').format(event.startsAt)}',
@@ -739,7 +923,7 @@ class _OutfitCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 StatusPill(
                   label: planned.occasion,
-                  color: LifeSyncPalette.forestLight,
+                  color: context.tones.secondary,
                 ),
                 if (items.isEmpty) ...[
                   const SizedBox(height: 12),
@@ -785,7 +969,7 @@ class _OutfitItem extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               child: Container(
                 width: double.infinity,
-                color: LifeSyncPalette.canvas,
+                color: context.tones.surfaceContainerLowest,
                 child: item.referenceImageBase64.isEmpty
                     ? Icon(
                         Icons.checkroom_outlined,
@@ -795,9 +979,9 @@ class _OutfitItem extends StatelessWidget {
                     : Image.memory(
                         base64Decode(item.referenceImageBase64),
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Icon(
+                        errorBuilder: (_, __, ___) => Icon(
                           Icons.broken_image_outlined,
-                          color: LifeSyncPalette.muted,
+                          color: context.tones.onSurfaceVariant,
                         ),
                       ),
               ),
@@ -848,15 +1032,13 @@ class _BudgetCard extends StatelessWidget {
               _BudgetValue(
                   title: 'Income',
                   value: income,
-                  color: LifeSyncPalette.forestLight),
+                  color: context.tones.secondary),
               _BudgetValue(
-                  title: 'Spent',
-                  value: expenses,
-                  color: const Color(0xFFB35447)),
+                  title: 'Spent', value: expenses, color: context.tones.error),
               _BudgetValue(
                   title: 'Balance',
                   value: balance,
-                  color: LifeSyncPalette.forest),
+                  color: context.tones.primary),
             ],
           ),
           const SizedBox(height: 18),
@@ -865,10 +1047,9 @@ class _BudgetCard extends StatelessWidget {
             child: LinearProgressIndicator(
               minHeight: 8,
               value: progress,
-              backgroundColor: LifeSyncPalette.paleGreen,
-              color: progress >= 1
-                  ? const Color(0xFFB35447)
-                  : LifeSyncPalette.leaf,
+              backgroundColor: context.tones.primaryContainer,
+              color:
+                  progress >= 1 ? context.tones.error : context.tones.secondary,
             ),
           ),
           const SizedBox(height: 8),
@@ -947,7 +1128,7 @@ class _TravelCard extends StatelessWidget {
             )
           : Row(
               children: [
-                const Icon(Icons.navigation, color: LifeSyncPalette.forest),
+                Icon(Icons.navigation, color: context.tones.primary),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -966,9 +1147,9 @@ class _TravelCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const StatusPill(
+                StatusPill(
                   label: 'Active',
-                  color: LifeSyncPalette.forestLight,
+                  color: context.tones.secondary,
                 ),
               ],
             ),
@@ -1009,7 +1190,7 @@ class _AlertsCard extends StatelessWidget {
           ...unread.take(2).map(
                 (notification) => _PreviewRow(
                   icon: Icons.notifications_active_outlined,
-                  color: LifeSyncPalette.gold,
+                  color: context.tones.tertiary,
                   title: notification.title,
                   subtitle: notification.message,
                 ),
@@ -1017,7 +1198,7 @@ class _AlertsCard extends StatelessWidget {
           if (urgentTasks > 0)
             _PreviewRow(
               icon: Icons.priority_high_rounded,
-              color: const Color(0xFFB35447),
+              color: context.tones.error,
               title:
                   '$urgentTasks high-priority task${urgentTasks == 1 ? '' : 's'} due soon',
               subtitle: 'Review your deadlines',
@@ -1026,7 +1207,7 @@ class _AlertsCard extends StatelessWidget {
           if (lostItems > 0)
             _PreviewRow(
               icon: Icons.search,
-              color: LifeSyncPalette.gold,
+              color: context.tones.tertiary,
               title:
                   '$lostItems unresolved lost item${lostItems == 1 ? '' : 's'}',
               subtitle: 'Check your belongings tracker',
@@ -1086,7 +1267,7 @@ class _QuickLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ActionChip(
-        avatar: Icon(icon, size: 16, color: LifeSyncPalette.forest),
+        avatar: Icon(icon, size: 16, color: context.tones.primary),
         label: Text(label),
         onPressed: onTap,
       );
@@ -1108,7 +1289,7 @@ class _DashboardCard extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Card(
+  Widget build(BuildContext context) => LifeCard(
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -1119,11 +1300,11 @@ class _DashboardCard extends StatelessWidget {
                   Container(
                     width: 34,
                     height: 34,
-                    decoration: const BoxDecoration(
-                      color: LifeSyncPalette.paleGreen,
+                    decoration: BoxDecoration(
+                      color: context.tones.primaryContainer,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(icon, size: 17, color: LifeSyncPalette.forest),
+                    child: Icon(icon, size: 17, color: context.tones.primary),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1213,7 +1394,7 @@ class _EmptyHint extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: LifeSyncPalette.muted),
+          Icon(icon, size: 20, color: context.tones.onSurfaceVariant),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

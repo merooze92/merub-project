@@ -1,3 +1,4 @@
+import '../theme/interactive.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -282,7 +283,7 @@ class _TravelScreenState extends State<TravelScreen> {
     final destination = _destination;
     final route = _route;
     final mapHeight = wide ? 560.0 : 360.0;
-    return Card(
+    return LifeCard(
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         height: mapHeight,
@@ -319,7 +320,7 @@ class _TravelScreenState extends State<TravelScreen> {
                             Polyline(
                               points: route.points,
                               strokeWidth: 6,
-                              color: LifeSyncPalette.forest,
+                              color: context.tones.primary,
                             ),
                           ],
                         ),
@@ -330,9 +331,9 @@ class _TravelScreenState extends State<TravelScreen> {
                                 LatLng(position.latitude, position.longitude),
                             width: 42,
                             height: 42,
-                            child: const Icon(
+                            child: Icon(
                               Icons.my_location,
-                              color: LifeSyncPalette.forest,
+                              color: context.tones.primary,
                               size: 28,
                             ),
                           ),
@@ -341,9 +342,9 @@ class _TravelScreenState extends State<TravelScreen> {
                               point: destination.point,
                               width: 42,
                               height: 42,
-                              child: const Icon(
+                              child: Icon(
                                 Icons.location_on,
-                                color: Color(0xFFB35447),
+                                color: context.tones.error,
                                 size: 36,
                               ),
                             ),
@@ -355,9 +356,9 @@ class _TravelScreenState extends State<TravelScreen> {
                                   child: Tooltip(
                                     message:
                                         '${place.name} · ${place.category}',
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.place,
-                                      color: LifeSyncPalette.gold,
+                                      color: context.tones.tertiary,
                                       size: 20,
                                     ),
                                   ),
@@ -374,14 +375,14 @@ class _TravelScreenState extends State<TravelScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.94),
+                        color: context.tones.surface.withValues(alpha: 0.94),
                         borderRadius: BorderRadius.circular(13),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.circle,
-                              color: LifeSyncPalette.forest, size: 9),
+                          Icon(Icons.circle,
+                              color: context.tones.primary, size: 9),
                           const SizedBox(width: 7),
                           Text(
                             _activeTrip == null
@@ -404,7 +405,7 @@ class _TravelScreenState extends State<TravelScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
+        LifeCard(
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -455,7 +456,7 @@ class _TravelScreenState extends State<TravelScreen> {
         ),
         if (route != null && _destination != null) ...[
           const SizedBox(height: 14),
-          Card(
+          LifeCard(
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
@@ -463,8 +464,7 @@ class _TravelScreenState extends State<TravelScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.navigation,
-                          color: LifeSyncPalette.forest),
+                      Icon(Icons.navigation, color: context.tones.primary),
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
@@ -529,12 +529,12 @@ class _TravelScreenState extends State<TravelScreen> {
 
   Widget _destinationWeatherCard(BuildContext context) {
     final weather = _destinationWeather;
-    return Card(
+    return LifeCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            const Icon(Icons.cloud_outlined, color: LifeSyncPalette.gold),
+            Icon(Icons.cloud_outlined, color: context.tones.tertiary),
             const SizedBox(width: 12),
             Expanded(
               child: weather == null
@@ -562,7 +562,7 @@ class _TravelScreenState extends State<TravelScreen> {
   }
 
   Widget _nearbyPlacesCard(BuildContext context) {
-    return Card(
+    return LifeCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -581,8 +581,8 @@ class _TravelScreenState extends State<TravelScreen> {
                     (place) => ListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      leading: const Icon(Icons.place_outlined,
-                          color: LifeSyncPalette.gold),
+                      leading: Icon(Icons.place_outlined,
+                          color: context.tones.tertiary),
                       title: Text(place.name),
                       subtitle: Text(place.category),
                     ),
@@ -612,8 +612,8 @@ class _MapEmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.map_outlined,
-                  size: 46, color: LifeSyncPalette.leaf),
+              Icon(Icons.map_outlined,
+                  size: 46, color: context.tones.secondary),
               const SizedBox(height: 12),
               Text('Your map will appear here',
                   style: Theme.of(context).textTheme.titleMedium),

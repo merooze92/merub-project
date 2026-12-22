@@ -1,3 +1,5 @@
+import '../theme/lifesync_theme.dart';
+import '../theme/interactive.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -384,11 +386,11 @@ class _LostFoundScreenState extends State<LostFoundScreen> {
   Widget _itemCard(LostFoundItem item) {
     final isLost = item.type == 'Lost';
     final color = item.status == 'Resolved'
-        ? Colors.green.shade700
+        ? context.tones.primary
         : isLost
-            ? Colors.deepOrange.shade700
-            : Colors.teal.shade700;
-    return Card(
+            ? context.tones.tertiary
+            : context.tones.secondary;
+    return LifeCard(
       margin: const EdgeInsets.symmetric(vertical: 6),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -427,31 +429,32 @@ class _LostFoundScreenState extends State<LostFoundScreen> {
                       _tag(
                           item.status,
                           item.status == 'Resolved'
-                              ? Colors.green.shade700
-                              : Colors.blueGrey),
-                      _tag(item.category, Colors.black54),
+                              ? context.tones.primary
+                              : context.tones.onSurfaceVariant),
+                      _tag(item.category, context.tones.onSurfaceVariant),
                     ],
                   ),
                   if (item.location.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
                       'Location: ${item.location}',
-                      style:
-                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      style: TextStyle(
+                          fontSize: 12, color: context.tones.onSurfaceVariant),
                     ),
                   ],
                   if (item.description.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
                       item.description,
-                      style:
-                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      style: TextStyle(
+                          fontSize: 12, color: context.tones.onSurfaceVariant),
                     ),
                   ],
                   const SizedBox(height: 6),
                   Text(
                     DateFormat('MMM d, yyyy').format(item.date),
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(
+                        fontSize: 11, color: context.tones.onSurfaceVariant),
                   ),
                   Wrap(
                     spacing: 4,
@@ -524,7 +527,8 @@ class _LostFoundScreenState extends State<LostFoundScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.manage_search, size: 64, color: Colors.grey.shade400),
+            Icon(Icons.manage_search,
+                size: 64, color: context.tones.onSurfaceVariant),
             const SizedBox(height: 12),
             Text(
               hasItems ? 'No matching items' : 'Nothing reported yet',
@@ -536,7 +540,8 @@ class _LostFoundScreenState extends State<LostFoundScreen> {
                   ? 'Try another search or filter.'
                   : 'Record a lost or found item to keep track of it.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(
+                  fontSize: 12, color: context.tones.onSurfaceVariant),
             ),
             if (!hasItems) ...[
               const SizedBox(height: 12),

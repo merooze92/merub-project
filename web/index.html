@@ -19,7 +19,7 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="LifeSync — your personal command center for tasks, wardrobe, budget, and belongings.">
-  <meta name="theme-color" content="#1B4332">
+  <meta name="theme-color" content="#08786f">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -32,16 +32,44 @@
 
   <title>LifeSync</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    #startup {
+      position: fixed; inset: 0; z-index: 9999; display: grid; place-content: center;
+      justify-items: center; gap: 18px; background: linear-gradient(140deg, #d5faf2, #f0fdfa 65%, #e2f2ff);
+      color: #163b3a; font: 650 24px system-ui, sans-serif; letter-spacing: -.7px;
+      transition: opacity 230ms ease-out;
+    }
+    #startup svg {
+      background: linear-gradient(140deg, #0d9488, #08605d);
+      padding: 15px; border-radius: 22px; box-shadow: 0 10px 28px #0d94882b;
+      animation: breathe 1.6s ease-in-out infinite alternate;
+    }
+    @keyframes breathe { to { transform: translateY(-4px); } }
+    @media (prefers-color-scheme: dark) {
+      #startup { background: linear-gradient(140deg, #143e3c, #091d20); color: #e6faf7; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #startup { transition: none; }
+      #startup svg { animation: none; }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="startup" role="status" aria-label="Loading LifeSync">
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+      <path fill="white" d="M14 5Q15 16 26 17Q15 18 14 29Q13 18 2 17Q13 16 14 5Z"/>
+      <path fill="#a7f3d0" d="M27 1Q28 7 34 8Q28 9 27 15Q26 9 20 8Q26 7 27 1ZM27 23Q28 28 33 29Q28 30 27 35Q26 30 21 29Q26 28 27 23Z"/>
+    </svg>
+    LifeSync
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      const startup = document.getElementById('startup');
+      startup.style.pointerEvents = 'none';
+      startup.style.opacity = '0';
+      setTimeout(() => startup.remove(), 250);
+    }, { once: true });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

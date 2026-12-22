@@ -1,3 +1,5 @@
+import '../theme/lifesync_theme.dart';
+import '../theme/interactive.dart';
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
@@ -166,7 +168,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1B4332),
+                          color: const Color(0xff08786f),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Icon(
@@ -176,10 +178,10 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      const Text(
+                      Text(
                         'LifeSync',
                         style: TextStyle(
-                          color: Color(0xFF1B4332),
+                          color: context.tones.primary,
                           fontSize: 24,
                           fontWeight: FontWeight.w700,
                         ),
@@ -187,7 +189,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     ],
                   ),
                   const SizedBox(height: 28),
-                  Card(
+                  LifeCard(
                     child: Padding(
                       padding: const EdgeInsets.all(22),
                       child: Form(
@@ -205,7 +207,8 @@ class _AuthScreenState extends State<AuthScreen> {
                             const SizedBox(height: 4),
                             Text(
                               subtitle,
-                              style: TextStyle(color: Colors.grey.shade700),
+                              style: TextStyle(
+                                  color: context.tones.onSurfaceVariant),
                             ),
                             if (!widget.authService.isConfigured) ...[
                               const SizedBox(height: 16),

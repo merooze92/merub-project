@@ -1,5 +1,7 @@
 # LifeSync Part 1 setup and verification
 
+For the local AI backend without Cloud Functions billing, start with [Smart assistant setup](smart_assistant.md). Keep the standalone server’s local .env outside the functions folder when deploying to Firebase.
+
 ## Confirm the Firebase project before deploying
 
 The checked-in Android, iOS and web clients point to `lifesync-bc39f`.
@@ -25,14 +27,13 @@ build flags, logs and chat. Install the server dependencies from the lockfile.
 npm ci --prefix functions
 firebase functions:secrets:set GEMINI_API_KEY --project lifesync-part1
 firebase deploy --only firestore:rules --project lifesync-part1
-firebase deploy --only functions:lifesyncAssistant,functions:lifesyncOutfit,functions:reminderDevice,functions:importantTask --project lifesync-part1
+firebase deploy --only functions:lifesyncAssistant,functions:lifesyncOutfit,functions:lifesyncDetect,functions:reminderDevice,functions:importantTask --project lifesync-part1
 ```
 
 The callable region is us-central1. Redeploy AI functions after rotating the
 [secret](https://firebase.google.com/docs/functions/config-env).
 The default model is [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite).
-Override it with `GEMINI_MODEL=gemini-3.1-flash-lite` in ignored `functions/.env`.
-Choose a model with multimodal input and structured JSON output.
+The server selects the multimodal model in `functions/style_ai.js`.
 [Free-tier terms and quotas](https://ai.google.dev/gemini-api/docs/pricing)
 depend on project eligibility. Review data-use terms before processing personal
 photos or financial activity. Set billing alerts and project quotas before rollout.
@@ -43,8 +44,8 @@ labels with Gemini. It omits email, GPS coordinates and photos. History lives
 in the current session. The wardrobe action asks for consent and sends resized
 clothing photos and metadata. Creative mode uses the selected item alone.
 It displays an outfit board with swatches and styling details. No synthetic
-photograph is produced. The wardrobe request limit is 300 items and 18 MB
-of encoded thumbnails. The current model uses a separate request for each look.
+photograph is produced. The wardrobe request limit is 300 items and up to 12
+photos for visual matching. The current model uses a separate request for each look.
 
 For the separate financial ledger, SMS, Gmail and opt-in financial insights, see [Part 2 setup](part2_finance.md).
 
@@ -80,7 +81,7 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build web
-firebase emulators:exec --only firestore --project demo-lifesync 'GCLOUD_PROJECT=demo-lifesync node --test functions/index.test.js'
+firebase emulators:exec --only auth,firestore --project demo-lifesync 'GCLOUD_PROJECT=demo-lifesync node --test functions/*.test.js'
 ```
 
 The emulator suite calls the handlers with test identities, real local Firestore

@@ -1,3 +1,5 @@
+import '../widgets/life_sync_ui.dart';
+import '../theme/interactive.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -484,7 +486,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                                       a.isRead
                                           ? Icons.notifications_none
                                           : Icons.notifications_active_outlined,
-                                      color: LifeSyncPalette.forest),
+                                      color: context.tones.primary),
                                   title: Text(a.title),
                                   subtitle: Text(
                                       '${a.message}\n${DateFormat.yMMMd().add_jm().format(a.createdAt)}'),
@@ -557,7 +559,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
                         children: [
                           if (book?.error != null)
-                            Card(
+                            LifeCard(
                                 child: ListTile(
                                     title: Text(book!.error!),
                                     trailing: TextButton(
@@ -581,7 +583,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                                       icon: const Icon(Icons.add),
                                       label: const Text('Add account'))),
                               if (book.active.isEmpty)
-                                Card(
+                                LifeCard(
                                     child: ListTile(
                                         leading: const Icon(Icons.add_card),
                                         title: const Text(
@@ -603,7 +605,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                                 _heading(
                                     'Needs review · ${book.reviews.length}'),
                                 for (final row in book.reviews)
-                                  Card(
+                                  LifeCard(
                                       margin: const EdgeInsets.only(bottom: 8),
                                       child: ListTile(
                                           leading: const Icon(
@@ -626,8 +628,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
                               _chart(all, now),
                               if (book != null && !details) ...[
                                 const SizedBox(height: 14),
-                                Card(
-                                    color: LifeSyncPalette.paleGreen,
+                                LifeCard(
+                                    color: context.tones.primaryContainer,
                                     child: Padding(
                                         padding: const EdgeInsets.all(16),
                                         child: Column(
@@ -709,24 +711,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
   Widget _hero(double balance, double income, double expense, Wallet? wallet) {
     final limit = widget.controller.budgetSettings.monthlyBudget;
-    return Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xff102f29),
-                  Color(0xff225640),
-                  Color(0xff417967)
-                ]),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x2424483a),
-                  blurRadius: 20,
-                  offset: Offset(0, 8))
-            ]),
+    return GradientPanel(
         child: DefaultTextStyle(
             style: const TextStyle(
                 color: Colors.white70, fontSize: 13, height: 1.45),
@@ -737,7 +722,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                       style: const TextStyle(
                           letterSpacing: 1.7,
                           fontSize: 11,
-                          color: Color(0xffebd29b),
+                          color: Color(0xffa7f3d0),
                           fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   FittedBox(
@@ -784,7 +769,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                     if (wallet.base > 0) ...[
                       Text(
                           '${(100 * wallet.balance / wallet.base).toStringAsFixed(1)}% of ${formatRupees(wallet.base)} remaining'),
-                      _bar(wallet.balance / wallet.base, LifeSyncPalette.gold)
+                      _bar(wallet.balance / wallet.base, context.tones.tertiary)
                     ]
                   ]
                 ])));
@@ -804,14 +789,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
               color: color)));
 
   Widget _walletCard(Wallet a, int i) {
-    final color = const [
-      LifeSyncPalette.forest,
-      Color(0xff745428),
-      Color(0xff425b86)
+    final color = [
+      context.tones.primary,
+      context.tones.tertiary,
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xffa4c7ff)
+          : const Color(0xff425b86)
     ][i % 3];
     return SizedBox(
         width: 226,
-        child: Card(
+        child: LifeCard(
             clipBehavior: Clip.antiAlias,
             child: InkWell(
                 onTap: () => Navigator.push(
@@ -874,15 +861,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
         .expand((p) => [p.$1, p.$2])
         .fold<double>(1, (m, n) => n > m ? n : m);
     final expense = points.last.$2;
-    return Card(
+    return LifeCard(
         child: Padding(
             padding: const EdgeInsets.all(16),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Wrap(spacing: 18, children: [
+              Wrap(spacing: 18, children: [
                 Text('●  Income',
-                    style: TextStyle(color: LifeSyncPalette.forest)),
-                Text('●  Expenses', style: TextStyle(color: Color(0xffa34c37)))
+                    style: TextStyle(color: context.tones.primary)),
+                Text('●  Expenses',
+                    style: TextStyle(color: context.tones.error))
               ]),
               const SizedBox(height: 14),
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -899,7 +887,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       for (final bar in [
-                                        (points[i].$1, LifeSyncPalette.forest),
+                                        (points[i].$1, context.tones.primary),
                                         (points[i].$2, const Color(0xffca735a))
                                       ])
                                         AnimatedContainer(
@@ -939,7 +927,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                               Expanded(child: Text(a.name)),
                               Text(formatRupees(value))
                             ]),
-                            _bar(value / expense, LifeSyncPalette.leaf)
+                            _bar(value / expense, context.tones.secondary)
                           ]));
                     })
               ]
@@ -950,11 +938,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
     final isIncome = entry.type == 'Income';
     final transfer = entry.type == 'Transfer';
     final color = transfer
-        ? LifeSyncPalette.forest
+        ? context.tones.primary
         : isIncome
-            ? Colors.green.shade700
-            : Colors.red.shade700;
-    return Card(
+            ? context.tones.primary
+            : context.tones.error;
+    return LifeCard(
       margin: const EdgeInsets.symmetric(vertical: 5),
       child: ListTile(
         leading: CircleAvatar(
@@ -1034,7 +1022,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.account_balance_wallet_outlined,
-                  size: 64, color: Colors.grey.shade400),
+                  size: 64, color: context.tones.onSurfaceVariant),
               const SizedBox(height: 12),
               Text(
                 hasEntries ? 'No matching transactions' : 'No transactions yet',
@@ -1047,7 +1035,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
                     ? 'Try another search or filter.'
                     : 'Add income and expenses to track your balance.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                style: TextStyle(
+                    fontSize: 12, color: context.tones.onSurfaceVariant),
               ),
               if (!hasEntries) ...[
                 const SizedBox(height: 12),

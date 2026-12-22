@@ -1,4 +1,8 @@
+import '../theme/lifesync_theme.dart';
+import '../theme/interactive.dart';
 import 'outfit_screen.dart';
+import '../services/ai_assistant_service.dart';
+import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -16,9 +20,13 @@ class WardrobeScreen extends StatefulWidget {
   const WardrobeScreen({
     required this.controller,
     required this.authAccess,
+    this.pickPhoto,
+    this.assistant,
     super.key,
   });
 
+  final Future<Uint8List?> Function()? pickPhoto;
+  final GeminiAssistantService? assistant;
   final AppController controller;
   final AuthRequiredPrompt authAccess;
 
@@ -28,21 +36,25 @@ class WardrobeScreen extends StatefulWidget {
 
 class _WardrobeScreenState extends State<WardrobeScreen>
     with SingleTickerProviderStateMixin {
-  static const Color primaryGreen = Color(0xFF1B4332);
-  static const Color warmGold = Color(0xFFB5832E);
-  static const Color softGreenBg = Color(0xFFE8F5E9);
-  static const Color softGoldBg = Color(0xFFFFF9E6);
-
   static const _categories = [
     'Tops',
     'Bottoms',
     'Outerwear',
     'Shoes',
     'Traditional',
+    'Traditional Wear',
+    'Dresses',
     'Accessories',
+    'Unspecified',
   ];
   static const _categoryFilters = ['All', ..._categories];
-  static const _seasons = ['All Season', 'Summer', 'Winter', 'Spring/Autumn'];
+  static const _seasons = [
+    'All Season',
+    'Summer',
+    'Winter',
+    'Spring/Autumn',
+    'Unspecified'
+  ];
   static const _occasions = [
     'Daily Use',
     'University',
@@ -102,12 +114,142 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     var selectedColorValue = existing?.colorValue ?? _colorPresets.first.$2;
     var referenceImageBase64 = existing?.referenceImageBase64 ?? '';
     var saving = false;
+    const labels = {
+      'itemType': 'Item type',
+      'secondaryColor': 'Secondary colors',
+      'pattern': 'Pattern',
+      'material': 'Material, if identifiable',
+      'style': 'Style',
+      'occasions': 'Suitable occasions',
+      'description': 'Description'
+    };
+    final fields = {
+      'name': nameController,
+      'colorName': TextEditingController(text: selectedColorName),
+      for (final key in labels.keys)
+        key: TextEditingController(text: existing?.attributes[key] ?? '')
+    };
+    final edited = <String>{
+      if (existing != null) ...{
+        'name',
+        'category',
+        'colorName',
+        'season',
+        ...fields.keys.where((key) => fields[key]!.text.isNotEmpty)
+      }
+    };
+    bool analyzing = false, automatic = true;
+    int generation = 0;
+    String? notice;
+    bool failure = false;
+    Future<void> analyze(BuildContext dialog, StateSetter update) async {
+      final current = ++generation;
+      update(() {
+        analyzing = true;
+        notice = null;
+        failure = false;
+      });
+      try {
+        final result = await (widget.assistant ?? GeminiAssistantService())
+            .detect(referenceImageBase64);
+        if (!dialog.mounted || current != generation) return;
+        update(() {
+          for (final entry in fields.entries) {
+            if (!edited.contains(entry.key)) {
+              entry.value.text = result[entry.key] ?? '';
+            }
+          }
+          if (!edited.contains('category')) {
+            category = _categories.contains(result['category'])
+                ? result['category']!
+                : 'Unspecified';
+          }
+          if (!edited.contains('season')) {
+            season = _seasons.contains(result['season'])
+                ? result['season']!
+                : 'Unspecified';
+          }
+          if (!edited.contains('colorName')) {
+            selectedColorName = fields['colorName']!.text;
+            selectedColorValue = (result['colorHex'] ?? '').isEmpty
+                ? 0xff808080
+                : int.tryParse(
+                        'FF${(result['colorHex'] ?? '').replaceAll('#', '')}',
+                        radix: 16) ??
+                    0xff808080;
+          }
+          notice = (result['uncertain'] ?? '').isNotEmpty
+              ? 'Check before saving · ${result['uncertain']}'
+              : 'Photo analyzed. Review your details below.';
+        });
+      } catch (e) {
+        if (dialog.mounted && current == generation) {
+          update(() {
+            failure = true;
+            notice = aiError(e);
+          });
+        }
+      } finally {
+        if (dialog.mounted && current == generation) {
+          update(() => analyzing = false);
+        }
+      }
+    }
+
+    Future<void> pick(BuildContext dialog, StateSetter update) async {
+      final request = ++generation;
+      final shouldAnalyze = automatic;
+      update(() {
+        analyzing = false;
+        notice = null;
+      });
+      try {
+        Uint8List? bytes;
+        if (widget.pickPhoto != null) {
+          bytes = await widget.pickPhoto!();
+        } else {
+          final result = await FilePicker.pickFiles(
+              type: FileType.custom,
+              allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+              dialogTitle: 'Choose a clothing image');
+          if (result.isEmpty) return;
+          bytes = await result.first.readAsBytes();
+        }
+        if (bytes == null || !dialog.mounted || request != generation) return;
+        if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+          throw const FormatException('Choose a photo up to 10 MB.');
+        }
+        final image = base64Encode(bytes);
+        update(() {
+          referenceImageBase64 = image;
+          for (final f in fields.entries) {
+            if (!edited.contains(f.key)) f.value.clear();
+          }
+          if (!edited.contains('category')) category = 'Unspecified';
+          if (!edited.contains('season')) season = 'Unspecified';
+          if (!edited.contains('colorName')) {
+            selectedColorName = '';
+            selectedColorValue = 0xff808080;
+          }
+        });
+        if (shouldAnalyze) await analyze(dialog, update);
+      } catch (e) {
+        if (dialog.mounted && request == generation) {
+          update(() {
+            failure = true;
+            notice = e is FormatException
+                ? e.message
+                : 'Could not read the photo. Please choose another file.';
+          });
+        }
+      }
+    }
 
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => DisposeTextControllers(
-          controllers: [nameController, notesController],
+          controllers: [...fields.values, notesController],
           child: AlertDialog(
             title:
                 Text(existing == null ? 'Add Clothing Item' : 'Edit Clothing'),
@@ -120,9 +262,82 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Auto-fill from photo'),
+                          subtitle: const Text(
+                              'Send the selected photo to Gemini or the configured Groq fallback. Turn off for manual entry.'),
+                          value: automatic,
+                          onChanged: (value) => setDialogState(() {
+                                automatic = value;
+                                if (!value) {
+                                  generation++;
+                                  analyzing = false;
+                                  notice = null;
+                                }
+                              })),
+                      OutlinedButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () => pick(dialogContext, setDialogState),
+                          icon: const Icon(Icons.add_photo_alternate_outlined),
+                          label: const Text('Upload Clothing Image')),
+                      if (referenceImageBase64.isNotEmpty) ...[
+                        ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.memory(
+                                base64Decode(referenceImageBase64),
+                                height: 155,
+                                width: double.infinity,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Text(
+                                    'Unreadable photo. Choose another image.'))),
+                        Wrap(children: [
+                          if (automatic)
+                            TextButton.icon(
+                                onPressed: analyzing || saving
+                                    ? null
+                                    : () =>
+                                        analyze(dialogContext, setDialogState),
+                                icon: const Icon(Icons.auto_awesome, size: 16),
+                                label: Text(failure
+                                    ? 'Retry analysis'
+                                    : 'Analyze again')),
+                          TextButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => setDialogState(() {
+                                        generation++;
+                                        referenceImageBase64 = '';
+                                        notice = null;
+                                        analyzing = false;
+                                      }),
+                              child: const Text('Remove image'))
+                        ])
+                      ],
+                      AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: analyzing
+                              ? const Column(children: [
+                                  LinearProgressIndicator(),
+                                  Text(
+                                      'Identifying the garment, colors and details…')
+                                ])
+                              : notice == null
+                                  ? const SizedBox.shrink()
+                                  : Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                          color: failure
+                                              ? context.tones.tertiaryContainer
+                                              : context.tones.primaryContainer,
+                                          borderRadius:
+                                              BorderRadius.circular(14)),
+                                      child: Text(notice!))),
+                      const SizedBox(height: 12),
                       TextFormField(
                         controller: nameController,
-                        autofocus: true,
+                        onChanged: (_) => edited.add("name"),
                         maxLength: 80,
                         decoration: const InputDecoration(
                           labelText: 'Item name',
@@ -135,6 +350,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                       ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
+                        key: ValueKey("category-$category"),
                         initialValue: category,
                         decoration:
                             const InputDecoration(labelText: 'Category'),
@@ -146,7 +362,10 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                             .toList(),
                         onChanged: (value) {
                           if (value != null) {
-                            setDialogState(() => category = value);
+                            setDialogState(() {
+                              edited.add('category');
+                              category = value;
+                            });
                           }
                         },
                       ),
@@ -164,6 +383,8 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                             message: preset.$1,
                             child: InkWell(
                               onTap: () => setDialogState(() {
+                                edited.add('colorName');
+                                fields['colorName']!.text = preset.$1;
                                 selectedColorName = preset.$1;
                                 selectedColorValue = preset.$2;
                               }),
@@ -176,7 +397,9 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                                   color: Color(preset.$2),
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: isSelected ? warmGold : Colors.grey,
+                                    color: isSelected
+                                        ? context.tones.tertiary
+                                        : context.tones.onSurfaceVariant,
                                     width: isSelected ? 3 : 1,
                                   ),
                                 ),
@@ -196,18 +419,24 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                           );
                         }).toList(),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          selectedColorName,
-                          style: TextStyle(
-                            color: Colors.grey.shade700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
+                      TextFormField(
+                          controller: fields['colorName'],
+                          maxLength: 80,
+                          decoration: const InputDecoration(
+                              labelText: 'Main color', counterText: ''),
+                          onChanged: (v) {
+                            edited.add('colorName');
+                            selectedColorName = v;
+                            final preset = _colorPresets
+                                .where((p) =>
+                                    p.$1.toLowerCase() ==
+                                    v.trim().toLowerCase())
+                                .firstOrNull;
+                            selectedColorValue = preset?.$2 ?? 0xff808080;
+                          }),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
+                        key: ValueKey("season-$season"),
                         initialValue: season,
                         decoration: const InputDecoration(labelText: 'Season'),
                         items: _seasons
@@ -218,7 +447,10 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                             .toList(),
                         onChanged: (value) {
                           if (value != null) {
-                            setDialogState(() => season = value);
+                            setDialogState(() {
+                              edited.add('season');
+                              season = value;
+                            });
                           }
                         },
                       ),
@@ -233,68 +465,17 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final result = await FilePicker.pickFiles(
-                              type: FileType.custom,
-                              allowedExtensions: [
-                                'jpg',
-                                'jpeg',
-                                'png',
-                                'webp',
-                              ],
-                              dialogTitle: 'Choose a clothing image',
-                            );
-                            if (result.isEmpty) return;
-                            final bytes = await result.first.readAsBytes();
-                            if (bytes.length > 10 * 1024 * 1024) {
-                              if (dialogContext.mounted) {
-                                ScaffoldMessenger.of(dialogContext)
-                                    .showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Please choose an image smaller than 10 MB.',
-                                    ),
-                                  ),
-                                );
-                              }
-                              return;
-                            }
-                            setDialogState(() {
-                              referenceImageBase64 = base64Encode(bytes);
-                            });
-                          },
-                          icon: const Icon(Icons.upload_outlined),
-                          label: const Text('Upload Clothing Image'),
-                        ),
-                      ),
-                      if (referenceImageBase64.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            color: Colors.white,
-                            child: Image.memory(
-                              base64Decode(referenceImageBase64),
-                              height: 180,
-                              width: double.infinity,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () => setDialogState(() {
-                              referenceImageBase64 = '';
-                            }),
-                            icon: const Icon(Icons.delete_outline, size: 16),
-                            label: const Text('Remove image'),
-                          ),
-                        ),
-                      ],
+                      for (final field in labels.entries)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: TextFormField(
+                                controller: fields[field.key],
+                                onChanged: (_) => edited.add(field.key),
+                                maxLines: field.key == 'description' ? 3 : 1,
+                                maxLength:
+                                    field.key == 'description' ? 300 : 80,
+                                decoration: InputDecoration(
+                                    labelText: field.value, counterText: ''))),
                     ],
                   ),
                 ),
@@ -306,7 +487,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: saving
+                onPressed: saving || analyzing
                     ? null
                     : () async {
                         if (!formKey.currentState!.validate()) return;
@@ -321,7 +502,12 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                           id: existing?.id ?? createLocalId(),
                           name: nameController.text.trim(),
                           category: category,
-                          colorName: selectedColorName,
+                          colorName: fields['colorName']!.text.trim(),
+                          attributes: {
+                            for (final k in labels.keys)
+                              if (fields[k]!.text.trim().isNotEmpty)
+                                k: fields[k]!.text.trim()
+                          },
                           colorValue: selectedColorValue,
                           season: season,
                           notes: notesController.text.trim(),
@@ -468,7 +654,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                                   contentPadding: EdgeInsets.zero,
                                   dense: true,
                                   value: selectedIds.contains(item.id),
-                                  activeColor: primaryGreen,
+                                  activeColor: context.tones.primary,
                                   title: Text(item.name),
                                   subtitle: Text(
                                       '${item.category} • ${item.colorName}'),
@@ -656,9 +842,9 @@ class _WardrobeScreenState extends State<WardrobeScreen>
           title: const Text('Wardrobe & Outfits'),
           bottom: TabBar(
             controller: _tabController,
-            indicatorColor: primaryGreen,
-            labelColor: primaryGreen,
-            unselectedLabelColor: Colors.grey,
+            indicatorColor: context.tones.primary,
+            labelColor: context.tones.primary,
+            unselectedLabelColor: context.tones.onSurfaceVariant,
             tabs: [
               Tab(text: 'Clothes (${widget.controller.clothing.length})'),
               Tab(text: 'Outfits (${widget.controller.outfits.length})'),
@@ -690,6 +876,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
       final query = _searchQuery.trim().toLowerCase();
       final matchesSearch = query.isEmpty ||
           item.name.toLowerCase().contains(query) ||
+          item.attributes.values.any((v) => v.toLowerCase().contains(query)) ||
           item.notes.toLowerCase().contains(query);
       return matchesCategory && matchesSearch;
     }).toList();
@@ -723,7 +910,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                 child: FilterChip(
                   label: Text(category),
                   selected: _selectedCategory == category,
-                  selectedColor: primaryGreen.withValues(alpha: 0.15),
+                  selectedColor: context.tones.primary.withValues(alpha: 0.15),
                   onSelected: (_) =>
                       setState(() => _selectedCategory = category),
                 ),
@@ -777,14 +964,29 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     if (action == 'edit') _showClothingDialog(existing: item);
     if (action == 'delete') _deleteClothing(item);
     if (action == 'owned' || action == 'creative') {
+      String occasion = '';
       final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
                   icon: const Icon(Icons.auto_awesome_outlined),
-                  title: const Text('Style with Gemini'),
-                  content: Text(action == 'owned'
-                      ? 'Gemini will analyze your wardrobe photos and clothing details to match pieces you own. Only continue with photos you’re comfortable sharing.'
-                      : 'Gemini will analyze this photo and its clothing details to suggest new pieces and colors.'),
+                  title: const Text('Style this piece'),
+                  content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(action == 'owned'
+                        ? 'Gemini or the configured Groq fallback will analyze wardrobe photos and clothing details.'
+                        : 'AI will analyze the original photo and suggest new pieces.'),
+                    const SizedBox(height: 12),
+                    TextField(
+                        maxLength: 240,
+                        maxLines: 2,
+                        onChanged: (s) => occasion = s,
+                        decoration: const InputDecoration(
+                            labelText: 'Occasion or trip',
+                            hintText: 'Destination, dress code, preferences')),
+                    Text(widget.controller.weather == null
+                        ? 'Check weather on Home to include local conditions.'
+                        : 'Including current local weather.')
+                  ])),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(context, false),
@@ -798,7 +1000,10 @@ class _WardrobeScreenState extends State<WardrobeScreen>
           context,
           MaterialPageRoute(
               builder: (_) => OutfitScreen(
-                  item, widget.controller.clothing, action == 'creative')));
+                  item, widget.controller.clothing, action == 'creative',
+                  service: GeminiAssistantService(
+                      occasion: occasion,
+                      weather: () => widget.controller.weather))));
     }
   }
 
@@ -821,7 +1026,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     final images = widget.controller.clothing
         .where((clothing) => clothing.referenceImageBase64.isNotEmpty)
         .toList();
-    return Card(
+    return LifeCard(
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -835,7 +1040,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                 fit: StackFit.expand,
                 children: [
                   Material(
-                    color: Colors.white,
+                    color: context.tones.surfaceContainerLow,
                     child: InkWell(
                       key: ValueKey('clothing-image-${item.id}'),
                       onTap: item.referenceImageBase64.isEmpty
@@ -849,8 +1054,12 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                           ? Icon(
                               Icons.checkroom,
                               size: 36,
-                              color: color.computeLuminance() > 0.5
-                                  ? Colors.black87
+                              color: (color.computeLuminance() -
+                                              context.tones.surfaceContainerLow
+                                                  .computeLuminance())
+                                          .abs() <
+                                      .2
+                                  ? context.tones.onSurface
                                   : color,
                             )
                           : Image.memory(
@@ -883,15 +1092,18 @@ class _WardrobeScreenState extends State<WardrobeScreen>
             const SizedBox(height: 3),
             Text(
               item.category,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              style: TextStyle(
+                  fontSize: 11, color: context.tones.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 4,
               runSpacing: 4,
               children: [
-                _tag(item.colorName, softGreenBg, primaryGreen),
-                _tag(item.season, Colors.grey.shade100, Colors.black87),
+                _tag(item.colorName, context.tones.primaryContainer,
+                    context.tones.primary),
+                _tag(item.season, context.tones.surfaceContainerLow,
+                    context.tones.onSurface),
               ],
             ),
           ],
@@ -955,7 +1167,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
         date.month == now.month &&
         date.day == now.day;
 
-    return Card(
+    return LifeCard(
       margin: const EdgeInsets.symmetric(vertical: 8),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -967,10 +1179,10 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                 Expanded(
                   child: Text(
                     outfit.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: primaryGreen,
+                      color: context.tones.primary,
                     ),
                   ),
                 ),
@@ -979,22 +1191,23 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: softGoldBg,
+                      color: context.tones.tertiaryContainer,
                       borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: warmGold.withValues(alpha: 0.5)),
+                      border: Border.all(
+                          color: context.tones.tertiary.withValues(alpha: 0.5)),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.star, color: warmGold, size: 14),
-                        SizedBox(width: 4),
+                        Icon(Icons.star,
+                            color: context.tones.tertiary, size: 14),
+                        const SizedBox(width: 4),
                         Text(
                           'Today',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: warmGold,
+                            color: context.tones.tertiary,
                           ),
                         ),
                       ],
@@ -1007,11 +1220,13 @@ class _WardrobeScreenState extends State<WardrobeScreen>
               spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _tag(outfit.occasion, Colors.grey.shade100, Colors.black87),
+                _tag(outfit.occasion, context.tones.surfaceContainerLow,
+                    context.tones.onSurface),
                 if (date != null)
                   Text(
                     DateFormat('EEE, MMM d, yyyy').format(date),
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(
+                        fontSize: 11, color: context.tones.onSurfaceVariant),
                   ),
               ],
             ),
@@ -1027,7 +1242,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
+                      color: context.tones.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
@@ -1058,7 +1273,7 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                 style: TextStyle(
                   fontSize: 12,
                   fontStyle: FontStyle.italic,
-                  color: Colors.grey.shade700,
+                  color: context.tones.onSurfaceVariant,
                 ),
               ),
             ],
@@ -1100,21 +1315,22 @@ class _WardrobeScreenState extends State<WardrobeScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 64, color: Colors.grey.shade400),
+            Icon(icon, size: 64, color: context.tones.onSurfaceVariant),
             const SizedBox(height: 12),
             Text(
               title,
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey.shade700,
+                color: context.tones.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 4),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+              style: TextStyle(
+                  fontSize: 12, color: context.tones.onSurfaceVariant),
             ),
             if (showAddButton) ...[
               const SizedBox(height: 12),

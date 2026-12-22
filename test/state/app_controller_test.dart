@@ -30,6 +30,32 @@ Future<AppController> _authenticatedController(DataStore store) async {
 
 void main() {
   group('AppController', () {
+    test(
+        'Completing a task cancels future alerts and persists one dismissible record',
+        () async {
+      final store = _MemoryDataStore();
+      final c = await _authenticatedController(store);
+      await c.saveNotificationSettings(const NotificationSettings(
+          enabled: true, quietStart: 0, quietEnd: 0));
+      final task = LifeTask(
+          id: 'one',
+          title: 'Class',
+          dueAt: DateTime.now().add(const Duration(days: 2)));
+      await c.addTask(task);
+      expect(c.notifications, isEmpty);
+      expect(store.snapshot.notifications.length, 4);
+      await c.updateTask(task.copyWith(isCompleted: true));
+      await c.updateTask(task.copyWith(isCompleted: true));
+      final restored = await _authenticatedController(store);
+      final n = restored.notifications.single;
+      expect(store.snapshot.notifications.single.id, startsWith('done/'));
+      await restored.markNotificationRead(n.id);
+      expect(restored.notifications.single.isRead, isTrue);
+      await restored.changeNotification(n.id, read: false);
+      expect(restored.notifications.single.isRead, isFalse);
+      await restored.changeNotification(n.id, dismissed: true);
+      expect((await _authenticatedController(store)).notifications, isEmpty);
+    });
     test('serializes concurrent writes and restores saved tasks', () async {
       final store = _MemoryDataStore();
       final controller = await _authenticatedController(store);

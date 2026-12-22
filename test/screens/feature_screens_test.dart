@@ -1,12 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifesync/models/life_sync_models.dart';
 import 'package:lifesync/screens/budget_screen.dart';
+import 'package:lifesync/screens/dashboard_screen.dart';
 import 'package:lifesync/screens/ai_assistant_screen.dart';
 import 'package:lifesync/screens/outfit_screen.dart';
 import 'package:lifesync/services/ai_assistant_service.dart';
 import 'package:lifesync/screens/lost_found_screen.dart';
 import 'package:lifesync/screens/profile_screen.dart';
+import 'package:lifesync/screens/notification_settings.dart';
 import 'package:lifesync/screens/wardrobe_screen.dart';
 import 'package:lifesync/services/auth_service.dart';
 import 'package:lifesync/services/finance_service.dart';
@@ -42,6 +46,12 @@ AuthRequiredPrompt _authAccess(AppController controller) => AuthRequiredPrompt(
       authService: const UnconfiguredFirebaseAuthService(),
       controller: controller,
     );
+
+class _PhotoAnalysis extends GeminiAssistantService {
+  final pending = Completer<Map<String, String>>();
+  @override
+  Future<Map<String, String>> detect(String image) => pending.future;
+}
 
 class _TestAssistant extends GeminiAssistantService {
   final requests = <String>[];
@@ -110,6 +120,47 @@ class _Book extends FinanceService {
 }
 
 void main() {
+  testWidgets('Suggestion interval slider saves the selected number of hours',
+      (tester) async {
+    final controller = await _controller();
+    await tester.pumpWidget(MaterialApp(home: ReminderPreferences(controller)));
+    final slider = find.byType(Slider);
+    await tester.scrollUntilVisible(slider, 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(slider).value, 2);
+    await tester.drag(slider, const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('72 hours'), findsOneWidget);
+    final save = find.text('Save preferences');
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(controller.notificationSettings.interval, 72);
+  });
+  testWidgets('Dashboard completion ring reflects saved task status',
+      (tester) async {
+    final controller = await _controller();
+    final task = LifeTask(id: 'a', title: 'One', dueAt: DateTime.now());
+    await controller.addTask(task.copyWith(isCompleted: true));
+    await controller
+        .addTask(LifeTask(id: 'b', title: 'Two', dueAt: DateTime.now()));
+    await tester.pumpWidget(MaterialApp(
+        home: DashboardScreen(
+            controller: controller,
+            onOpenTasks: () {},
+            onOpenWardrobe: () {},
+            onOpenBudget: () {},
+            onOpenLostFound: () {},
+            onOpenProfile: () {},
+            onOpenTravel: () {})));
+    await tester.pumpAndSettle();
+    final ring = tester.widget<CircularProgressIndicator>(
+        find.byType(CircularProgressIndicator));
+    expect(ring.value, .5);
+    expect(ring.semanticsValue, '50%');
+  });
   testWidgets('account detail history stays scoped on a narrow device',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 780));
@@ -172,6 +223,85 @@ void main() {
     expect(assistant.requests, ['top-false', 'top-true']);
     expect(find.text('Suggested shoes'), findsOneWidget);
     expect(find.text('My shoes'), findsNothing);
+  });
+
+  testWidgets(
+      'Photo form protects edits during analysis, saves corrected attributes and original bytes',
+      (tester) async {
+    final controller = await _controller();
+    final service = _PhotoAnalysis();
+    const image =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+    await tester.pumpWidget(MaterialApp(
+        home: WardrobeScreen(
+            controller: controller,
+            authAccess: _authAccess(controller),
+            assistant: service,
+            pickPhoto: () async => base64Decode(image))));
+    await tester.tap(find.text('Add Clothing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload Clothing Image'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextFormField).first, 'My kurta');
+    service.pending.complete({
+      'name': 'Blue kurta',
+      'category': 'Traditional Wear',
+      'itemType': 'Kurta',
+      'pattern': 'Printed',
+      'colorName': 'Blue',
+      'colorHex': '#0000ff',
+      'season': 'Summer'
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('My kurta'), findsOneWidget);
+    final pattern = find.widgetWithText(TextFormField, 'Printed');
+    await tester.ensureVisible(pattern);
+    await tester.enterText(pattern, 'Embroidered');
+    await tester.tap(find.text('Save item'));
+    await tester.pumpAndSettle();
+    final item = controller.clothing.single;
+    expect(item.referenceImageBase64, image);
+    expect(item.name, 'My kurta');
+    expect(item.attributes['pattern'], 'Embroidered');
+    expect(item.category, 'Traditional Wear');
+    expect(item.colorValue, 0xff0000ff);
+  });
+
+  testWidgets(
+      'Lifestyle reminder opens the travel feature and marks the entry read',
+      (tester) async {
+    final controller = await _controller();
+    await controller.saveNotificationSettings(
+        const NotificationSettings(enabled: true, travel: true));
+    await controller.addNotification(LifeNotification(
+        id: 'smart/Travel/test',
+        title: 'Weekend',
+        message: 'Explore a trip',
+        createdAt: DateTime.now(),
+        type: 'Travel',
+        action: 'travel'));
+    var opened = false;
+    await tester.pumpWidget(MaterialApp(
+        home: DashboardScreen(
+            controller: controller,
+            onOpenTasks: () {},
+            onOpenWardrobe: () {},
+            onOpenBudget: () {},
+            onOpenLostFound: () {},
+            onOpenProfile: () {},
+            onOpenTravel: () {
+              opened = true;
+            })));
+    await tester.tap(find.byTooltip('Reminder center'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lifestyle'));
+    await tester.pumpAndSettle();
+    final action = find.text('Plan a Trip');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
+    expect(controller.notifications.single.isRead, isTrue);
   });
 
   testWidgets('creates clothing and an outfit from wardrobe', (tester) async {

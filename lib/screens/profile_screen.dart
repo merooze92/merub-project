@@ -1,8 +1,11 @@
+import '../theme/lifesync_theme.dart';
+import '../theme/interactive.dart';
+import '../models/life_sync_models.dart';
 import 'finance_settings.dart';
 import '../services/reminders.dart';
 import 'package:flutter/material.dart';
 
-import '../models/life_sync_models.dart';
+import 'notification_settings.dart';
 import '../services/auth_service.dart';
 import '../state/app_controller.dart';
 import '../widgets/auth_required_prompt.dart';
@@ -52,7 +55,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!mounted || !canSave) return;
     try {
       await widget.controller.saveNotificationSettings(
-        NotificationSettings(enabled: value),
+        widget.controller.notificationSettings.withChanges({'enabled': value}),
       );
       _showMessage(
         value ? 'Reminders enabled.' : 'Reminders disabled.',
@@ -154,7 +157,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final authUser = widget.controller.authenticatedUser;
         final displayName = widget.controller.userDisplayName;
         return Scaffold(
-          appBar: AppBar(title: const Text('Profile & Account')),
+          appBar: AppBar(title: const Text('Profile & Account'), actions: [
+            if (MediaQuery.sizeOf(context).width < 980) const AppearanceMenu()
+          ]),
           body: LayoutBuilder(
             builder: (context, constraints) {
               final width =
@@ -167,18 +172,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Card(
+                        LifeCard(
                           child: Padding(
                             padding: const EdgeInsets.all(20),
                             child: Column(
                               children: [
                                 CircleAvatar(
                                   radius: 36,
-                                  backgroundColor: const Color(0xFF1B4332)
+                                  backgroundColor: context.tones.primary
                                       .withValues(alpha: 0.1),
                                   child: displayName == null
-                                      ? const Icon(Icons.person,
-                                          size: 38, color: Color(0xFF1B4332))
+                                      ? Icon(Icons.person,
+                                          size: 38,
+                                          color: context.tones.primary)
                                       : Text(
                                           displayName.characters.first
                                               .toUpperCase(),
@@ -201,14 +207,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                           false)
                                       ? widget.controller.profile!.email
                                       : authUser?.email ?? 'Not signed in',
-                                  style: TextStyle(color: Colors.grey.shade600),
+                                  style: TextStyle(
+                                      color: context.tones.onSurfaceVariant),
                                 ),
                               ],
                             ),
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Card(
+                        LifeCard(
                           child: Padding(
                             padding: const EdgeInsets.all(18),
                             child: Form(
@@ -228,7 +235,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     'Choose how LifeSync greets you. This profile syncs with your account.',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: Colors.grey.shade700,
+                                      color: context.tones.onSurfaceVariant,
                                     ),
                                   ),
                                   const SizedBox(height: 14),
@@ -300,7 +307,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Card(
+                        LifeCard(
                           child: Column(children: [
                             if (widget.controller.finance != null)
                               ListTile(
@@ -326,6 +333,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   .controller.notificationSettings.enabled,
                               onChanged: _saveReminderSetting,
                             ),
+                            if (widget.controller.isAuthenticated)
+                              ListTile(
+                                  leading: const Icon(Icons.tune),
+                                  title: const Text('Notification settings'),
+                                  subtitle: const Text(
+                                      'Lifestyle, timing and style preferences'),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                          builder: (_) => ReminderPreferences(
+                                              widget.controller)))),
                             if (Reminders.supported)
                               ValueListenableBuilder<String>(
                                   valueListenable: Reminders.status,
@@ -342,7 +361,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ]),
                         ),
                         const SizedBox(height: 16),
-                        Card(
+                        LifeCard(
                           child: Padding(
                             padding: const EdgeInsets.all(18),
                             child: Column(
@@ -362,7 +381,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       : 'Signed in as ${authUser.email}.',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: Colors.grey.shade700,
+                                    color: context.tones.onSurfaceVariant,
                                   ),
                                 ),
                                 if (authUser == null) ...[

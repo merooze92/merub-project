@@ -547,6 +547,10 @@ exports.financeNotice = onDocumentCreated(
     const { uid, id } = event.params;
     const data = (await db.doc(`users/${uid}/appData/snapshot`).get()).data();
     if (!data?.notificationSettings?.enabled) return;
+    const { quietStart, quietEnd, offset = 0 } = data.notificationSettings;
+    const hour = new Date(Date.now() + offset * 60000).getUTCHours();
+    if (quietStart !== quietEnd && (quietStart < quietEnd ?
+      hour >= quietStart && hour < quietEnd : hour >= quietStart || hour < quietEnd)) return;
     const devices = await db
       .collection("reminderDevices")
       .where("uid", "==", uid)
@@ -563,6 +567,7 @@ exports.financeNotice = onDocumentCreated(
         try {
           await getMessaging().send({
             token: d.data().token,
+            data: { action: "finance" },
             notification: {
               title: "LifeSync Finance",
               body: "Open your private finance alerts to review an update.",

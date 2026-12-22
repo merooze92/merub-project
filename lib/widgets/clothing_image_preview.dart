@@ -55,7 +55,7 @@ class _ClothingImagePreviewState extends State<ClothingImagePreview> {
   Widget build(BuildContext context) {
     final image = widget.images[_index];
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9F8),
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
       appBar: AppBar(
         title: Text(image.name),
         leading: IconButton(
