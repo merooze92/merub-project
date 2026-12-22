@@ -5,17 +5,20 @@ class LifeSyncAuthUser {
     required this.id,
     required this.email,
     this.displayName,
+    this.lastSignIn,
   });
 
   final String id;
   final String email;
   final String? displayName;
+  final DateTime? lastSignIn;
 
   factory LifeSyncAuthUser.fromFirebase(User user) {
     return LifeSyncAuthUser(
       id: user.uid,
       email: user.email ?? '',
       displayName: user.displayName,
+      lastSignIn: user.metadata.lastSignInTime,
     );
   }
 }

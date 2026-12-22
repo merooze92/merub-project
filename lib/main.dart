@@ -1,4 +1,4 @@
-import 'widgets/welcome_cloud.dart';
+import 'widgets/companion.dart';
 import 'theme/interactive.dart';
 import 'services/finance_service.dart';
 import 'screens/finance_settings.dart';
@@ -48,6 +48,12 @@ class LifeSyncApp extends StatefulWidget {
 class _LifeSyncAppState extends State<LifeSyncApp> {
   late final AuthService _authService;
   late Future<AppController> _controllerFuture;
+  final _companion = ValueNotifier<CompanionSession?>(null);
+  @override
+  void dispose() {
+    _companion.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -81,7 +87,8 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
               darkTheme: LifeSyncTheme.dark,
               themeMode: mode,
               themeAnimationDuration: motion,
-              builder: (_, child) => LifeBackdrop(child: child!),
+              builder: (_, child) => LifeBackdrop(
+                  child: CompanionFrame(session: _companion, child: child!)),
               home: FutureBuilder<AppController>(
                 future: _controllerFuture,
                 builder: (context, snapshot) {
@@ -105,6 +112,7 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
                   }
 
                   return _AuthGate(
+                    companion: _companion,
                     controller: snapshot.data!,
                     authService: _authService,
                   );
@@ -115,7 +123,9 @@ class _LifeSyncAppState extends State<LifeSyncApp> {
 }
 
 class _AuthGate extends StatefulWidget {
+  final ValueNotifier<CompanionSession?> companion;
   const _AuthGate({
+    required this.companion,
     required this.controller,
     required this.authService,
   });
@@ -169,6 +179,7 @@ class _AuthGateState extends State<_AuthGate> {
         try {
           final oldId = widget.controller.authenticatedUser?.id;
           if (oldId != null && oldId != user?.id) {
+            widget.companion.value = null;
             Navigator.of(context).popUntil((route) => route.isFirst);
           }
           await widget.controller.setAuthenticatedUser(user);
@@ -181,6 +192,7 @@ class _AuthGateState extends State<_AuthGate> {
             _authError = null;
           });
         } catch (error) {
+          if (mounted) widget.companion.value = null;
           await widget.controller.setAuthenticatedUser(null);
 
           if (!mounted) return;
@@ -192,6 +204,7 @@ class _AuthGateState extends State<_AuthGate> {
         }
       },
       onError: (Object error, StackTrace stackTrace) {
+        widget.companion.value = null;
         unawaited(widget.controller.setAuthenticatedUser(null));
 
         if (!mounted) return;
@@ -219,6 +232,7 @@ class _AuthGateState extends State<_AuthGate> {
       return _AuthStateErrorScreen(
         onRetry: _listenForAuthChanges,
         onContinueAsGuest: () {
+          widget.companion.value = null;
           unawaited(widget.controller.setAuthenticatedUser(null));
 
           setState(() {
@@ -238,6 +252,7 @@ class _AuthGateState extends State<_AuthGate> {
     }
 
     return _AppShell(
+      companion: widget.companion,
       key: ValueKey(widget.controller.authenticatedUser?.id),
       controller: widget.controller,
       authService: widget.authService,
@@ -247,7 +262,9 @@ class _AuthGateState extends State<_AuthGate> {
 }
 
 class _AppShell extends StatefulWidget {
+  final ValueNotifier<CompanionSession?> companion;
   const _AppShell({
+    required this.companion,
     super.key,
     required this.controller,
     required this.authService,
@@ -390,7 +407,9 @@ class _AppShellState extends State<_AppShell> {
     super.initState();
     Reminders.opened.addListener(_routeReminder);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _routeReminder();
+      _updateCompanion();
     });
     if (_android) {
       financeChannel.setMethodCallHandler((_) async {
@@ -429,30 +448,14 @@ class _AppShellState extends State<_AppShell> {
     setState(() {
       _selectedIndex = index;
     });
+    _updateCompanion();
   }
 
-  bool _welcomeDismissed = false;
-
-  Widget _content(BuildContext context) {
-    return Stack(fit: StackFit.expand, children: [
-      PageStack(index: _selectedIndex, children: _screens),
-      if (!_welcomeDismissed &&
-          widget.controller.isAuthenticated &&
-          MediaQuery.viewInsetsOf(context).bottom == 0)
-        Positioned(
-            left: 12,
-            bottom: _selectedIndex == 6 ? 126 : 14,
-            child: SafeArea(
-                top: false,
-                right: false,
-                child: ListenableBuilder(
-                  listenable: widget.controller,
-                  builder: (_, __) => WelcomeCloud(
-                    name: widget.controller.userDisplayName,
-                    onDismiss: () => setState(() => _welcomeDismissed = true),
-                  ),
-                ))),
-    ]);
+  void _updateCompanion() {
+    final controller = widget.controller;
+    widget.companion.value = controller.isAuthenticated
+        ? (controller: controller, home: _selectedIndex == 0)
+        : null;
   }
 
   @override
@@ -462,7 +465,7 @@ class _AppShellState extends State<_AppShell> {
         final wideLayout = constraints.maxWidth >= 980;
         if (!wideLayout) {
           return Scaffold(
-            body: _content(context),
+            body: PageStack(index: _selectedIndex, children: _screens),
             bottomNavigationBar: NavigationBar(
               selectedIndex: _selectedIndex,
               labelBehavior:
@@ -523,7 +526,7 @@ class _AppShellState extends State<_AppShell> {
               ),
               const VerticalDivider(width: 1),
               Expanded(
-                child: _content(context),
+                child: PageStack(index: _selectedIndex, children: _screens),
               ),
             ],
           ),

@@ -2,6 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifesync/models/life_sync_models.dart';
 
 void main() {
+  test(
+      'Legacy profiles keep a neutral companion and optional gender round trips',
+      () {
+    expect(UserProfile.fromJson({'displayName': 'Sam'}).gender, isEmpty);
+    for (final gender in ['male', 'female']) {
+      final profile = UserProfile.fromJson({'gender': gender.toUpperCase()});
+      expect(profile.toJson()['gender'], gender);
+    }
+  });
   test('app snapshot round-trips all feature data', () {
     final snapshot = AppSnapshot(
       tasks: [
@@ -51,6 +60,7 @@ void main() {
       ],
       profile: const UserProfile(
         displayName: 'Sample User',
+        gender: 'female',
         email: 'sample@example.com',
       ),
     );

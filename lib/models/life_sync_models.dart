@@ -245,18 +245,21 @@ class LostFoundItem {
 }
 
 class UserProfile {
-  const UserProfile({this.displayName = '', this.email = ''});
+  const UserProfile({this.displayName = '', this.email = '', this.gender = ''});
 
   final String displayName;
   final String email;
+  final String gender;
 
   Map<String, Object?> toJson() => {
         'displayName': displayName,
         'email': email,
+        if (gender.isNotEmpty) 'gender': gender,
       };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
         displayName: json['displayName'] as String? ?? '',
+        gender: (json['gender'] as String? ?? '').trim().toLowerCase(),
         email: json['email'] as String? ?? '',
       );
 }

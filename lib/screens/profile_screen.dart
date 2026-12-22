@@ -32,6 +32,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _emailController;
+  late String _gender = widget.controller.profile?.gender ?? '';
   bool _savingProfile = false;
 
   @override
@@ -85,6 +86,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         UserProfile(
           displayName: _nameController.text.trim(),
           email: _emailController.text.trim(),
+          gender: _gender,
         ),
       );
       if (!mounted) return;
@@ -128,6 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await widget.controller.clearProfile();
       _nameController.clear();
       _emailController.clear();
+      if (mounted) setState(() => _gender = "");
       _showMessage('Local profile cleared.');
     } catch (error) {
       _showMessage('Could not clear your profile: $error');
@@ -269,6 +272,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       }
                                       return null;
                                     },
+                                  ),
+                                  const SizedBox(height: 14),
+                                  DropdownButtonFormField<String>(
+                                    key: ValueKey(_gender),
+                                    initialValue:
+                                        ['male', 'female'].contains(_gender)
+                                            ? _gender
+                                            : '',
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(
+                                        labelText: 'Gender (optional)',
+                                        helperText:
+                                            'Personalizes your companion',
+                                        prefixIcon: Icon(Icons.face_rounded)),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: '',
+                                          child: Text('Prefer not to say')),
+                                      DropdownMenuItem(
+                                          value: 'male', child: Text('Male')),
+                                      DropdownMenuItem(
+                                          value: 'female',
+                                          child: Text('Female')),
+                                    ],
+                                    onChanged: _savingProfile
+                                        ? null
+                                        : (value) => _gender = value ?? '',
                                   ),
                                   const SizedBox(height: 16),
                                   SizedBox(

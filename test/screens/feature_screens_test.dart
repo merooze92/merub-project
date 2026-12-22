@@ -449,6 +449,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextFormField).first, 'Taylor User');
+    await tester.ensureVisible(find.text('Save local profile'));
     await tester.tap(find.text('Save local profile'));
     await tester.pumpAndSettle();
     expect(controller.profile?.displayName, 'Taylor User');
