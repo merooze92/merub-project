@@ -8,7 +8,14 @@
     "source": "functions"
   },
   "hosting": {
+    "site": "lifesync-bc39f",
     "public": "build/web",
+    "headers": [
+      {
+        "source": "**",
+        "headers": [{"key": "Cache-Control", "value": "no-cache, must-revalidate"}]
+      }
+    ],
     "ignore": [
       "firebase.json",
       "**/.*",

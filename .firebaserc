@@ -1,6 +1,7 @@
 {
   "projects": {
-    "lifesync-bc39f": "library-5a1d7"
+    "default": "lifesync-bc39f",
+    "lifesync-part1": "lifesync-bc39f"
   },
   "targets": {},
   "etags": {}

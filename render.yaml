@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: lifesync-ai-bc39f
+    runtime: node
+    plan: free
+    rootDir: functions
+    buildCommand: npm ci --omit=dev
+    startCommand: node ai_server.js
+    healthCheckPath: /health
+    envVars:
+      - key: GCLOUD_PROJECT
+        value: lifesync-bc39f
+      - key: AI_HOST
+        value: 0.0.0.0
+      - key: AI_WEB_ORIGIN
+        value: https://lifesync-bc39f.web.app
+      - key: GEMINI_API_KEY
+        sync: false

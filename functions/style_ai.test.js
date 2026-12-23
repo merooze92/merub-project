@@ -51,6 +51,16 @@ test("Authenticated standalone server enforces wardrobe ownership", async (t) =>
     server.close();
     await db.terminate();
   });
+  const base = "http://127.0.0.1:" + server.address().port;
+  assert.equal((await fetch(base + "/health")).status, 503);
+  process.env.GEMINI_API_KEY = "test";
+  assert.deepEqual(await (await fetch(base + "/health")).json(), { ready: true });
+  delete process.env.GEMINI_API_KEY;
+  const denied = await fetch(base + "/lifesyncAssistant", {
+    method: "OPTIONS",
+    headers: { Origin: "https://untrusted.example" },
+  });
+  assert.equal(denied.status, 403);
   const signup = await fetch(
     "http://" +
       process.env.FIREBASE_AUTH_EMULATOR_HOST +

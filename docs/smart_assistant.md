@@ -1,5 +1,21 @@
 # LifeSync smart assistant
 
+## Hosted AI on Render
+
+1. Connect the LifeSync GitHub repository to [Render Blueprints](https://dashboard.render.com/blueprints).
+   Select the branch with `render.yaml`. Review the Free plan before creating the service.
+2. Enter GEMINI_API_KEY in the Render secret prompt. Keep `functions/ai.env.example` empty.
+   The service binds to Render's port and accepts the LifeSync web origin.
+3. Copy the public HTTPS URL from your own Render service. Check that its /health path
+   returns `{"ready":true}`. This checks configuration only.
+4. Run `bash tool/host_ai.sh https://YOUR-SERVICE.onrender.com` from the project root,
+   replacing the example with your own URL. The script checks readiness and CORS, builds
+   the frontend and deploys Firebase Hosting only. Use only a service you control because
+   requests include a Firebase ID token. Native builds also need the same LIFESYNC_AI_URL flag.
+5. Sign in on the live site and test a chat request. [Free services](https://render.com/docs/free)
+   can sleep after inactivity. A cold start can require retrying the first request.
+   This service covers chat, detection and outfits. Finance and push use separate callables.
+
 ## Local setup without Cloud Functions billing
 
 Use Node 22.9 or later and the existing Firebase Auth and Firestore project.

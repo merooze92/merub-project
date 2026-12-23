@@ -28,6 +28,15 @@ function fields(doc) {
 function createServer() {
   return http.createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
+    if (req.method === "GET" && req.url === "/health") {
+      const ready = Boolean(
+        process.env.GEMINI_API_KEY?.trim() ||
+        (process.env.ENABLE_GROQ === "true" && process.env.GROQ_API_KEY?.trim()),
+      );
+      res.writeHead(ready ? 200 : 503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ready }));
+      return;
+    }
     const origin = req.headers.origin;
     if (origin) {
       if (

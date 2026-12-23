@@ -5,11 +5,8 @@ For the local AI backend without Cloud Functions billing, start with [Smart assi
 ## Confirm the Firebase project before deploying
 
 The checked-in Android, iOS and web clients point to `lifesync-bc39f`.
-The local untracked `.firebaserc` observed during development instead mapped
-the alias `lifesync-bc39f` to `library-5a1d7`. Resolve that collision first.
-Use `firebase projects:list` and `firebase use --add` to select the actual
-LifeSync project and give it the distinct alias `lifesync-part1`. Verify
-the resulting mapping in `.firebaserc` before running commands below.
+The repository's default project and `lifesync-part1` alias both use this ID.
+The hosting target is pinned to the same site. Verify these mappings before deployment.
 
 Confirm email/password sign-in, a default Firestore database, Firebase Cloud
 Messaging, billing for Cloud Functions and Node 22 support in the target project.
