@@ -453,9 +453,47 @@ class _AppShellState extends State<_AppShell> {
 
   void _updateCompanion() {
     final controller = widget.controller;
-    widget.companion.value = controller.isAuthenticated
+    widget.companion.value = controller.isAuthenticated && _selectedIndex <= 1
         ? (controller: controller, home: _selectedIndex == 0)
         : null;
+  }
+
+  Widget _section() {
+    final controller = widget.controller;
+    final user = controller.authenticatedUser;
+    final scene = CompanionScene.values[_selectedIndex];
+    final hasCompanion = user != null &&
+        const {
+          CompanionScene.wardrobe,
+          CompanionScene.budget,
+          CompanionScene.detective,
+          CompanionScene.travel,
+        }.contains(scene);
+    final travel = scene == CompanionScene.travel;
+    final size = Companion.sceneSize(context, scene);
+    return Stack(fit: StackFit.expand, children: [
+      PageStack(index: _selectedIndex, children: [
+        for (final (index, screen) in _screens.indexed)
+          Padding(
+            padding: !hasCompanion || index != _selectedIndex
+                ? EdgeInsets.zero
+                : travel
+                    ? EdgeInsets.only(bottom: size)
+                    : EdgeInsets.only(left: size - 6),
+            child: screen,
+          ),
+      ]),
+      if (hasCompanion && MediaQuery.viewInsetsOf(context).bottom == 0)
+        SafeArea(
+            child: ListenableBuilder(
+                listenable: controller,
+                builder: (_, __) => Companion(
+                    key: ValueKey(user.id),
+                    scene: scene,
+                    name: controller.userDisplayName,
+                    gender: controller.profile?.gender ?? '',
+                    userId: user.id))),
+    ]);
   }
 
   @override
@@ -465,7 +503,7 @@ class _AppShellState extends State<_AppShell> {
         final wideLayout = constraints.maxWidth >= 980;
         if (!wideLayout) {
           return Scaffold(
-            body: PageStack(index: _selectedIndex, children: _screens),
+            body: _section(),
             bottomNavigationBar: NavigationBar(
               selectedIndex: _selectedIndex,
               labelBehavior:
@@ -526,7 +564,7 @@ class _AppShellState extends State<_AppShell> {
               ),
               const VerticalDivider(width: 1),
               Expanded(
-                child: PageStack(index: _selectedIndex, children: _screens),
+                child: _section(),
               ),
             ],
           ),

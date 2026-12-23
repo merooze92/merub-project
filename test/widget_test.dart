@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifesync/main.dart';
 import 'package:lifesync/widgets/companion.dart';
@@ -28,7 +29,7 @@ void main() {
     await tester.pumpWidget(LifeSyncApp(authService: _SignedIn()));
     await advance();
     expect(find.text('Profile & Account'), findsOneWidget);
-    expect(find.text('Hi Account!'), findsOneWidget);
+    expect(find.byKey(const ValueKey('figure-profile')), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, 'Taylor');
     await tester.ensureVisible(find.text('Prefer not to say').first);
     await tester.tap(find.text('Prefer not to say').first);
@@ -40,22 +41,84 @@ void main() {
     await advance();
     expect(find.text('Your day at a glance'), findsOneWidget);
     expect(find.textContaining('Taylor'), findsWidgets);
-    expect(find.text('Hi Taylor!'), findsOneWidget);
+    expect(find.text('Hey!'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(LifeSyncApp(authService: _SignedIn()));
     await advance();
     expect(find.text('Your day at a glance'), findsOneWidget);
     expect(find.textContaining('Taylor'), findsWidgets);
-    expect(find.text('Hi Taylor!'), findsOneWidget);
+    expect(find.text('Hey!'), findsOneWidget);
     final buddy = find.byType(Companion);
     expect(tester.widget<Companion>(buddy).gender, 'female');
+    Future<void> section(int tab) async {
+      await tester.tap(find.byType(NavigationDestination).at(tab));
+      await advance();
+      if (tab == 6) {
+        expect(buddy, findsNothing);
+      } else {
+        expect(
+            tester.widget<Companion>(buddy).scene, CompanionScene.values[tab]);
+      }
+    }
+
+    Finder figure(String id) => find.byKey(ValueKey('figure-$id'));
+    await section(2);
+    final outfit = tester.getTopLeft(figure('wardrobe'));
+    expect(outfit.dy, greaterThan(80));
+    await section(3);
+    final wallet = figure('budget');
+    final start = tester.getTopLeft(wallet);
+    expect(start.dx, lessThan(30));
+    expect(start.dy, greaterThan(outfit.dy));
+    await tester.dragFrom(tester.getCenter(wallet), const Offset(120, 70),
+        kind: PointerDeviceKind.mouse);
+    await advance();
+    expect(tester.getTopLeft(wallet).dx, greaterThan(80));
+    await tester.dragFrom(tester.getCenter(wallet), const Offset(800, 900),
+        kind: PointerDeviceKind.mouse);
+    await advance();
+    expect(tester.getBottomRight(wallet).dx, lessThanOrEqualTo(360));
+    expect(tester.getBottomRight(wallet).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    await section(4);
+    expect(tester.getTopLeft(figure('detective')).dy, greaterThan(560));
+    await section(5);
+    final car = figure('travel');
+    final x = tester.getTopLeft(car).dx;
+    await advance();
+    expect(tester.getTopLeft(car).dx, greaterThan(x));
+    await section(6);
+    await section(7);
+    expect(
+        find.descendant(
+            of: find.byType(CircleAvatar), matching: figure('profile')),
+        findsOneWidget);
+    await tester.binding.setSurfaceSize(const Size(1280, 960));
+    await advance();
+    for (final tab in [0, 1, 2, 3, 4, 5, 6, 7]) {
+      final rail = find.byType(NavigationRail);
+      final label = tester.widget<NavigationRail>(rail).destinations[tab].label;
+      final destination = find.byWidget(label);
+      await tester.ensureVisible(destination);
+      await tester.tap(destination);
+      await advance();
+      if (tab == 6) {
+        expect(buddy, findsNothing);
+      } else {
+        expect(
+            tester.widget<Companion>(buddy).scene, CompanionScene.values[tab]);
+      }
+    }
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    await advance();
+    await section(0);
     final position = tester.getTopLeft(buddy);
     await tester.tapAt(const Offset(46, 40));
     await advance();
-    expect(find.text('Welcome back!'), findsNothing);
+    expect(find.text('Hey!'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await advance();
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.text('Welcome back!'), findsNothing);
     expect(position, Offset.zero);
     await tester.tap(find.byIcon(Icons.checklist_outlined));
     await advance();

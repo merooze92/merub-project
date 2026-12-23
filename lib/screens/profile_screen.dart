@@ -1,3 +1,4 @@
+import '../widgets/companion.dart';
 import '../theme/lifesync_theme.dart';
 import '../theme/interactive.dart';
 import '../models/life_sync_models.dart';
@@ -184,16 +185,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   radius: 36,
                                   backgroundColor: context.tones.primary
                                       .withValues(alpha: 0.1),
-                                  child: displayName == null
+                                  child: authUser == null
                                       ? Icon(Icons.person,
                                           size: 38,
                                           color: context.tones.primary)
-                                      : Text(
-                                          displayName.characters.first
-                                              .toUpperCase(),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .headlineLarge),
+                                      : TickerMode.valuesOf(context).enabled
+                                          ? Companion(
+                                              name: displayName,
+                                              gender: _gender,
+                                              userId: authUser.id,
+                                              scene: CompanionScene.profile)
+                                          : null,
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
@@ -298,7 +300,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     ],
                                     onChanged: _savingProfile
                                         ? null
-                                        : (value) => _gender = value ?? '',
+                                        : (value) => setState(
+                                            () => _gender = value ?? ''),
                                   ),
                                   const SizedBox(height: 16),
                                   SizedBox(
